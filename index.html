@@ -61,9 +61,14 @@
     <label class="train-ctrl" title="Показывает вероятность мины для неоткрытых клеток и подсвечивает область 3×3 у курсора">
       <input type="checkbox" id="trainToggle"> Обучение
     </label>
+    <label class="train-ctrl" title="Подсказки: подсветить гарантированный ход с причиной (доп. к обучению)">
+      <input type="checkbox" id="hintToggle"> Подсказки
+    </label>
     <div class="spacer"></div>
+    <button id="pauseBtn" title="Пауза (P)" style="display:none">⏸ Пауза</button>
     <button id="scanBtn" title="Сканер (S)">🔍 Сканер: <b id="scanCount">3</b></button>
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
+    <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
     <span style="color:var(--muted);font-size:12px">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
 
@@ -78,6 +83,7 @@
     <div class="stat card" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
     <div class="stat card treasure"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
     <div class="stat card"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
+    <div class="stat card"><div class="label">Сид</div><div class="value seed-value" id="seedVal">—</div></div>
   </div>
 
   <div class="combo-line card">
@@ -105,7 +111,22 @@
         <h2>Клавиши</h2>
         <p><span class="key">←↑↓→</span> курсор · <span class="key">Enter</span> открыть<br>
            <span class="key">F</span> флаг · <span class="key">S</span> сканер · <span class="key">B</span> безопасное открытие<br>
-           <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра</p>
+           <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра<br>
+           <span class="key">P</span> пауза (забег) · <span class="key">Q</span> подсказка · <span class="key">T</span> обучение · <span class="key">I</span> свернуть панель</p>
+        <h2>Поделиться полем</h2>
+        <p>Скопируйте ссылку с сидом и результатом — соперник откроет то же поле.</p>
+        <div class="share-row">
+          <input id="seedInput" type="text" spellcheck="false" aria-label="Сид поля" placeholder="своё имя сида">
+          <button id="applySeed" title="Создать поле по этому сиду">Применить</button>
+        </div>
+        <div class="share-row">
+          <button id="copySeedLink" title="Скопировать ссылку на поле">🔗 Ссылка</button>
+          <button id="copySeedResult" title="Скопировать сид + результат">📋 Сид + результат</button>
+        </div>
+        <h2>Доступность</h2>
+        <label class="access-row">Масштаб поля: <input id="cellScale" type="range" min="70" max="140" value="100"> <span id="cellScaleLabel">100%</span></label>
+        <label class="train-ctrl"><input type="checkbox" id="reduceMotion"> Меньше анимаций</label>
+        <label class="train-ctrl"><input type="checkbox" id="colorBlind"> Палитра для дальтоников</label>
       </div>
       <div class="status card" id="status">Выберите режим. В забеге очки можно тратить в магазине между раундами.</div>
     </div>

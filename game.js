@@ -30,6 +30,41 @@
   const $ = id => document.getElementById(id);
   const boardEl = $('board');
 
+  // ---------- Seeded RNG ----------
+  function xmur3(str) {
+    let h = 1779033703 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+      h = (h << 13) | (h >>> 19);
+    }
+    return function () {
+      h = Math.imul(h ^ (h >>> 16), 2246822507);
+      h = Math.imul(h ^ (h >>> 13), 3266489909);
+      h ^= h >>> 16;
+      return h >>> 0;
+    };
+  }
+  function mulberry32(a) {
+    return function () {
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function makeSeed() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+  let seed = '';
+  let runBaseSeed = '';
+  let rng = Math.random;
+  function setSeed(s) {
+    seed = String(s || makeSeed());
+    const h = xmur3(seed);
+    rng = mulberry32(h());
+  }
+  function rand() { return rng(); }
+
   let mode = 'classic'; // 'classic' | 'run'
   let diffKey = 'easy';
   let cfg = { ...DIFFS[diffKey] };
@@ -58,6 +93,15 @@
   let trainMode = false;
   let scanArmed = false;
   let sfxVolume = 0.6;
+  let hintMode = false;
+  let hintTarget = null; // { index, kind: 'safe'|'mine', reason: string, sourceIdx: number }
+  let paused = false;
+  let pausedAccum = 0;
+  let pauseStartedAt = 0;
+  let lastTickAt = 0;
+  let boardScale = 1;
+  let reduceMotion = false;
+  let colorBlind = false;
 
   // side panel collapse state
   let sideCollapsed = false;
@@ -87,6 +131,10 @@
       const sfxOn = localStorage.getItem('sapper-plus-sfx-on');
       const sfxVol = localStorage.getItem('sapper-plus-sfx-vol');
       const train = localStorage.getItem('sapper-plus-train');
+      const hint = localStorage.getItem('sapper-plus-hint');
+      const scale = localStorage.getItem('sapper-plus-cell-scale');
+      const rm = localStorage.getItem('sapper-plus-reduce-motion');
+      const cb = localStorage.getItem('sapper-plus-color-blind');
       if (on !== null) musicOn = on === '1';
       if (vol !== null && !Number.isNaN(Number(vol))) musicVolume = Math.min(1, Math.max(0, Number(vol)));
       if (mode === 'all' || mode === 'one' || mode === 'shuffle') musicMode = mode;
@@ -94,6 +142,10 @@
       if (sfxOn !== null) soundOn = sfxOn === '1';
       if (sfxVol !== null && !Number.isNaN(Number(sfxVol))) sfxVolume = Math.min(1, Math.max(0, Number(sfxVol)));
       if (train !== null) trainMode = train === '1';
+      if (hint !== null) hintMode = hint === '1';
+      if (scale !== null && !Number.isNaN(Number(scale))) boardScale = Math.min(1.4, Math.max(0.7, Number(scale) / 100));
+      if (rm !== null) reduceMotion = rm === '1';
+      if (cb !== null) colorBlind = cb === '1';
     } catch (_) {}
   }
   function saveMusicPrefs() {
@@ -105,6 +157,10 @@
       localStorage.setItem('sapper-plus-sfx-on', soundOn ? '1' : '0');
       localStorage.setItem('sapper-plus-sfx-vol', String(sfxVolume));
       localStorage.setItem('sapper-plus-train', trainMode ? '1' : '0');
+      localStorage.setItem('sapper-plus-hint', hintMode ? '1' : '0');
+      localStorage.setItem('sapper-plus-cell-scale', String(Math.round(boardScale * 100)));
+      localStorage.setItem('sapper-plus-reduce-motion', reduceMotion ? '1' : '0');
+      localStorage.setItem('sapper-plus-color-blind', colorBlind ? '1' : '0');
     } catch (_) {}
   }
   function fmtClock(sec) {
@@ -248,7 +304,7 @@
 
   function shuffle(a) {
     for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(rand() * (i + 1));
       [a[i], a[j]] = [a[j], a[i]];
     }
     return a;
@@ -325,7 +381,7 @@
     const gap = 2;
     const maxByWidth = Math.floor((avail - gap * (cfg.w - 1)) / cfg.w);
     // cap by configured size and reasonable minimum
-    const size = Math.max(18, Math.min(cfg.cell, maxByWidth));
+    const size = Math.max(18, Math.min(Math.round(cfg.cell * boardScale), maxByWidth));
     boardEl.style.setProperty('--cell', size + 'px');
   }
 
@@ -343,6 +399,9 @@
     maxCombo = 1;
     treasuresFound = 0; treasuresTotal = 0;
     runLifeBoughtThisShop = false;
+    paused = false; pauseStartedAt = 0;
+    clearHint();
+    conflictSet = new Set();
     setScanArmed(false);
     applyInventoryToRound();
 
@@ -370,21 +429,30 @@
     if (trainMode) renderTrainingHints();
   }
 
-  function startClassic(key) {
+  function startClassic(key, keepSeed) {
     mode = 'classic';
     runActive = false;
     if (key) diffKey = key;
+    if (!keepSeed) setSeed(makeSeed());
     closeOverlays();
     setScanArmed(false);
+    clearHint();
+    paused = false;
     syncModeUI();
     initRound();
   }
 
-  function startRun(newRun) {
+  function startRun(newRun, keepSeed) {
     mode = 'run';
-    if (newRun || !runActive) resetRunState();
+    if (newRun || !runActive) {
+      resetRunState();
+      runBaseSeed = keepSeed ? seed : makeSeed();
+    }
+    setSeed(`${runBaseSeed}-r${runRound + 1}`);
     closeOverlays();
     setScanArmed(false);
+    clearHint();
+    paused = false;
     syncModeUI();
     initRound();
   }
@@ -404,18 +472,24 @@
   }
   function generate(safeIdx) {
     const total = cfg.w * cfg.h;
+    // SIAM seed задаёт все случайные решения → поле детерминировано сидом
+    // и не зависит от времени/позиции первого клика.
+    const all = cells.map((_, i) => i);
+    shuffle(all);
+    const mineSet = new Set(all.slice(0, cfg.mines));
+
+    // Первый клик безопасен: выносим мины из его 3×3 в далёкие клетки.
     const banned = new Set([safeIdx, ...neighbors(safeIdx)]);
-    let pool = [];
-    for (let i = 0; i < total; i++) if (!banned.has(i)) pool.push(i);
-    if (pool.length < cfg.mines) {
-      pool = [];
-      for (let i = 0; i < total; i++) if (i !== safeIdx) pool.push(i);
+    const bad = [...mineSet].filter(i => banned.has(i));
+    if (bad.length) {
+      const far = all.filter(i => !banned.has(i) && !mineSet.has(i));
+      bad.forEach(i => mineSet.delete(i));
+      far.slice(0, bad.length).forEach(i => mineSet.add(i));
     }
-    shuffle(pool);
-    pool.slice(0, cfg.mines).forEach(i => { cells[i].mine = true; });
+    mineSet.forEach(i => { cells[i].mine = true; });
     cells.forEach((c, i) => { c.adj = c.mine ? 0 : neighbors(i).filter(n => cells[n].mine).length; });
 
-    const safeCells = cells.map((c, i) => (!c.mine && !banned.has(i) ? i : -1)).filter(i => i >= 0);
+    const safeCells = cells.map((c, i) => (!c.mine ? i : -1)).filter(i => i >= 0);
     shuffle(safeCells);
     const amount = Math.min(12, Math.max(3, Math.round((total - cfg.mines) * 0.07)));
     safeCells.slice(0, amount).forEach(i => { cells[i].treasure = true; });
@@ -423,7 +497,10 @@
   }
 
   function startTimer() {
+    lastTickAt = Date.now();
     timerId = setInterval(() => {
+      if (paused) return;
+      lastTickAt = Date.now();
       ticks++;
       if (ticks % 10 === 0) {
         elapsed++;
@@ -702,6 +779,7 @@
     cursor = i;
     if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.add('cursor');
     if (trainMode) renderTrainingHints();
+    if (hintMode) explainCell(i);
   }
 
   function addPoints(n) {
@@ -730,7 +808,7 @@
   }
 
   function onLeft(i) {
-    if (ended) return;
+    if (ended || paused) return;
     if ($('shopOverlay').classList.contains('show') || $('resultOverlay').classList.contains('show')) return;
     setCursor(i);
     if (scanArmed) { scan(i, { fromArmed: true }); return; }
@@ -759,7 +837,7 @@
   }
 
   function onRight(i) {
-    if (ended || cells[i].open) return;
+    if (ended || paused || cells[i].open) return;
     const c = cells[i];
     c.flag = !c.flag;
     flagCount += c.flag ? 1 : -1;
@@ -840,7 +918,7 @@ function reveal(start) {
     }
   }
   function bumpCombo() {
-    const now = Date.now();
+    const now = paused ? (pauseStartedAt || Date.now()) : Date.now();
     combo = (now - lastOpenAt <= COMBO_MS) ? Math.min(combo + 1, 8) : 1;
     lastOpenAt = now;
     if (combo > maxCombo) maxCombo = combo;
@@ -874,7 +952,7 @@ function popup(i, text) {
 
   function scan(i, opts) {
     const silentArm = opts && opts.fromArmed;
-    if (ended) { setScanArmed(false); return; }
+    if (ended || paused) { setScanArmed(false); return; }
     if (!started) { setStatus('Сначала откройте любую клетку.'); setScanArmed(false); return; }
     if (scanners <= 0) { setStatus('Заряды сканера закончились.'); beep(180, .12, 'square', .05); setScanArmed(false); return; }
     if (i < 0 || !cells[i]) { setStatus('Наведите курсор на клетку.'); return; }
@@ -892,7 +970,7 @@ function popup(i, text) {
     updateHud();
   }
   function useSafeOpen() {
-    if (ended) return;
+    if (ended || paused) return;
     if (mode !== 'run') return;
     if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
     if (safeOpens <= 0) { setStatus('Нет зарядов безопасного открытия. Купите в магазине.'); beep(180, .12, 'square', .05); return; }
@@ -1007,6 +1085,9 @@ function popup(i, text) {
     if (c.flag && !c.open) cls.push('flag');
     if (cursor === i) cls.push('cursor');
     if (c.adj && c.open && !c.mine) cls.push('n' + c.adj);
+    if (conflictSet.has(i)) cls.push('conflict');
+    if (hintTarget && hintTarget.index === i) cls.push(hintTarget.kind === 'safe' ? 'hint-safe' : 'hint-mine');
+    if (hintTarget && hintTarget.sourceIdx === i) cls.push('reason-src');
     el.className = cls.join(' ');
 
     if (c.open) {
@@ -1041,10 +1122,15 @@ function popup(i, text) {
     $('treasureVal').textContent = treasuresFound + '/' + treasuresTotal;
     const best = mode === 'run' ? Math.max(getRunBest(), runScore) : Math.max(getBest(), score);
     $('bestVal').textContent = best;
+    $('seedVal').textContent = seed ? (mode === 'run' ? `${runBaseSeed} · r${runRound + 1}` : seed) : '—';
     if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
-    $('safeBtn').disabled = (mode !== 'run' || safeShow <= 0 || !started || ended);
-    $('scanBtn').disabled = (scannersShow <= 0 || ended);
+    $('safeBtn').disabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused);
+    $('scanBtn').disabled = (scannersShow <= 0 || ended || paused);
+    $('hintBtn').disabled = (!hintMode || !started || ended || paused);
+    $('pauseBtn').style.display = mode === 'run' ? '' : 'none';
+    $('hintBtn').style.display = hintMode ? '' : 'none';
     if (trainMode) renderTrainingHints();
+    renderConflicts();
   }
 
   function setStatus(text, kind) {
@@ -1073,6 +1159,185 @@ function popup(i, text) {
     sideCollapsed = !sideCollapsed;
     saveSidePrefs();
     applySideState();
+  }
+
+  // ---------- Accessibility ----------
+  function applyAccessibility() {
+    document.body.classList.toggle('reduce-motion', reduceMotion);
+    document.body.classList.toggle('color-blind', colorBlind);
+    $('cellScale').value = String(Math.round(boardScale * 100));
+    $('cellScaleLabel').textContent = Math.round(boardScale * 100) + '%';
+    $('reduceMotion').checked = reduceMotion;
+    $('colorBlind').checked = colorBlind;
+    $('hintToggle').checked = hintMode;
+    fitBoardCell();
+  }
+
+  // ---------- Seed / share ----------
+  function currentResultText() {
+    const where = mode === 'run' ? `забег, раунд ${runRound + 1}/10` : `классика ${DIFFS[diffKey].name}`;
+    if (!started) return `${where}: не начинал`;
+    if (ended) return `${where}: ${mode === 'run' ? runScore : score} очков за ${fmtTime(elapsed)}`;
+    return `${where}: ${mode === 'run' ? runScore : score} очков за ${fmtTime(elapsed)} (в процессе)`;
+  }
+  function buildShareUrl(withResult) {
+    const u = new URL(location.href);
+    u.searchParams.set('seed', mode === 'run' ? runBaseSeed : seed);
+    u.searchParams.set('mode', mode);
+    if (mode === 'classic') u.searchParams.set('diff', diffKey);
+    if (withResult) u.searchParams.set('res', currentResultText());
+    return u.toString();
+  }
+  async function copyToClipboard(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(okMsg, 'win');
+    } catch (_) {
+      $('seedInput').value = text;
+      $('seedInput').select();
+      setStatus('Скопируйте вручную (Ctrl+C): ' + text);
+    }
+  }
+  function startWithSeed(s) {
+    const v = String(s || '').trim();
+    if (!v) { setStatus('Введите сид или оставьте пустым для случайного.'); return; }
+    setSeed(v);
+    if (mode === 'run') { runBaseSeed = v; startRun(true, true); }
+    else startClassic(diffKey, true);
+    $('seedInput').value = v;
+    setStatus('Поле по сиду «' + v + '» готово. Удачи!', 'win');
+  }
+
+  // ---------- Pause (run only) ----------
+  function setPaused(v) {
+    if (mode !== 'run' || !started || ended) return;
+    const next = !!v;
+    if (paused === next) return;
+    paused = next;
+    if (paused) {
+      pauseStartedAt = Date.now();
+      $('pauseBtn').textContent = '▶ Продолжить';
+      $('pauseBtn').classList.add('on');
+    } else {
+      if (pauseStartedAt) lastOpenAt += Date.now() - pauseStartedAt;
+      pauseStartedAt = 0;
+      $('pauseBtn').textContent = '⏸ Пауза';
+      $('pauseBtn').classList.remove('on');
+    }
+    boardEl.classList.toggle('paused', paused);
+    setStatus(paused ? '⏸ Пауза. Поле скрыто, таймер и комбо остановлены.' : 'Продолжаем игру.');
+    updateHud();
+  }
+  function togglePause() { setPaused(!paused); }
+
+  // ---------- Conflicts & hints ----------
+  let conflictSet = new Set();
+  let hintTooltipTimer = null;
+  function clearHint() {
+    if (hintTarget) {
+      const c = cells[hintTarget.index];
+      if (c) c.el.classList.remove('hint-safe', 'hint-mine');
+      if (hintTarget.sourceIdx != null && cells[hintTarget.sourceIdx]) cells[hintTarget.sourceIdx].el.classList.remove('reason-src');
+    }
+    hintTarget = null;
+    const tip = $('hintTooltip');
+    if (tip) tip.remove();
+    if (hintTooltipTimer) { clearTimeout(hintTooltipTimer); hintTooltipTimer = null; }
+  }
+  function showHintTooltip(i, text) {
+    const el = cells[i] && cells[i].el;
+    if (!el) return;
+    let tip = $('hintTooltip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'hintTooltip';
+      tip.className = 'hint-tooltip';
+      document.body.appendChild(tip);
+    }
+    tip.textContent = text;
+    const r = el.getBoundingClientRect();
+    tip.style.left = (r.left + r.width / 2) + 'px';
+    tip.style.top = (r.top - 6) + 'px';
+    tip.style.transform = 'translate(-50%, -100%)';
+    tip.style.display = 'block';
+    if (hintTooltipTimer) clearTimeout(hintTooltipTimer);
+    hintTooltipTimer = setTimeout(() => { if (tip) tip.remove(); hintTooltipTimer = null; }, 5000);
+  }
+  // Guaranteed move from a single opened number (hard facts only: flags are not trusted).
+  function findGuaranteed() {
+    if (!started || ended) return null;
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      if (!c.open || !c.adj) continue;
+      const ns = neighbors(i);
+      let known = 0;
+      const vars = [];
+      for (const n of ns) {
+        const nc = cells[n];
+        if ((nc.open && nc.mine) || nc.scan === 'mine') { known++; continue; }
+        if (!nc.open && !nc.defused && !nc.scan) vars.push(n);
+      }
+      if (!vars.length) continue;
+      const need = c.adj - known;
+      if (need <= 0) return { index: vars[0], kind: 'safe', sourceIdx: i, reason: `цифра ${c.adj}: все мины уже известны` };
+      if (need >= vars.length) return { index: vars[0], kind: 'mine', sourceIdx: i, reason: `цифра ${c.adj}: закрыто ровно столько клеток, сколько мин осталось` };
+    }
+    return null;
+  }
+  function giveHint() {
+    if (!started || ended || paused) { setStatus('Подсказка доступна только во время игры.'); return; }
+    if (!hintMode) { setStatus('Включите режим «Подсказки» в панели.'); return; }
+    clearHint();
+    const h = findGuaranteed();
+    if (!h) { setStatus('Однозначного хода нет — решайте сами.'); return; }
+    hintTarget = h;
+    cells[h.index].el.classList.add(h.kind === 'safe' ? 'hint-safe' : 'hint-mine');
+    if (h.sourceIdx != null && cells[h.sourceIdx]) cells[h.sourceIdx].el.classList.add('reason-src');
+    showHintTooltip(h.index, (h.kind === 'safe' ? '✓ Безопасно' : '⚠ Мина') + ' — ' + h.reason);
+    setStatus('💡 ' + (h.kind === 'safe' ? 'Безопасная клетка' : 'Мина') + ': ' + h.reason);
+    beep(h.kind === 'safe' ? 760 : 300, .08, 'sine', .06);
+  }
+  function explainCell(i) {
+    if (!hintMode || i < 0 || !cells[i]) return;
+    const c = cells[i];
+    if (c.open || c.flag || c.defused || c.scan) return;
+    for (let j = 0; j < cells.length; j++) {
+      const src = cells[j];
+      if (!src.open || !src.adj) continue;
+      const ns = neighbors(j);
+      if (!ns.includes(i)) continue;
+      let known = 0;
+      const vars = [];
+      for (const n of ns) {
+        const nc = cells[n];
+        if ((nc.open && nc.mine) || nc.scan === 'mine') { known++; continue; }
+        if (!nc.open && !nc.defused && !nc.scan) vars.push(n);
+      }
+      const need = src.adj - known;
+      if (need <= 0 && vars.includes(i)) { showHintTooltip(i, '✓ Безопасно — цифра ' + src.adj + ': все мины уже известны'); return; }
+      if (need >= vars.length && vars.includes(i)) { showHintTooltip(i, '⚠ Мина — цифра ' + src.adj + ': закрыто ровно столько, сколько мин осталось'); return; }
+    }
+  }
+  function renderConflicts() {
+    conflictSet = new Set();
+    cells.forEach(c => c.el.classList.remove('conflict'));
+    if (!started || ended) return;
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      if (!c.open || !c.adj) continue;
+      const ns = neighbors(i);
+      let claimed = 0, unknown = 0;
+      for (const n of ns) {
+        const nc = cells[n];
+        if ((nc.open && nc.mine) || nc.scan === 'mine' || nc.flag) claimed++;
+        else if (!nc.open && !nc.defused && !nc.scan) unknown++;
+      }
+      if (claimed > c.adj || claimed + unknown < c.adj) {
+        c.el.classList.add('conflict');
+        conflictSet.add(i);
+        ns.forEach(n => { if (cells[n].flag) { cells[n].el.classList.add('conflict'); conflictSet.add(n); } });
+      }
+    }
   }
 
   function ensureAudio() {
@@ -1175,6 +1440,7 @@ function nextRoundFromShop() {
       showRunResult(true);
       return;
     }
+    setSeed(`${runBaseSeed}-r${runRound + 1}`);
     initRound();
   }
 
@@ -1240,6 +1506,7 @@ document.addEventListener('keydown', e => {
     else if (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы' || e.key === 'і' || e.key === 'І') {
       if (scanArmed) { setScanArmed(false); setStatus('Сканер отменён.'); }
       else {
+        if (paused) { setStatus('Снимите паузу, чтобы пользоваться сканером.'); return; }
         if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
         if (scanners <= 0) { setStatus('Заряды сканера закончились.'); beep(180, .12, 'square', .05); return; }
         setScanArmed(true);
@@ -1249,6 +1516,10 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') newGame();
     else if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') toggleSound();
     else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') $('helpOverlay').classList.add('show');
+    else if (e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') togglePause();
+    else if (e.key === 'q' || e.key === 'Q' || e.key === 'й' || e.key === 'Й') giveHint();
+    else if (e.key === 't' || e.key === 'T' || e.key === 'е' || e.key === 'Е') { $('trainToggle').checked = !$('trainToggle').checked; $('trainToggle').dispatchEvent(new Event('change')); }
+    else if (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') toggleSide();
     else if (['1', '2', '3'].includes(e.key)) {
       if (mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
     }
@@ -1258,6 +1529,7 @@ document.addEventListener('keydown', e => {
   $('scanBtn').addEventListener('click', (e) => {
     e.preventDefault();
     if (scanArmed) { setScanArmed(false); setStatus('Сканер отменён.'); return; }
+    if (paused) { setStatus('Снимите паузу, чтобы пользоваться сканером.'); return; }
     if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
     if (scanners <= 0) { setStatus('Заряды сканера закончились.'); beep(180, .12, 'square', .05); return; }
     setScanArmed(true);
@@ -1282,6 +1554,31 @@ document.addEventListener('keydown', e => {
     if (!trainMode) clearTrainingHints();
     else renderTrainingHints();
   });
+  $('hintToggle').addEventListener('change', (e) => {
+    hintMode = !!e.target.checked;
+    saveMusicPrefs();
+    applyAccessibility();
+    if (!hintMode) clearHint();
+    updateHud();
+    setStatus(hintMode ? 'Подсказки включены: Q — подсказать ход, наведение — объяснение.' : 'Подсказки выключены.');
+  });
+  $('hintBtn').addEventListener('click', giveHint);
+  $('pauseBtn').addEventListener('click', togglePause);
+  $('applySeed').addEventListener('click', () => startWithSeed($('seedInput').value));
+  $('copySeedLink').addEventListener('click', () => copyToClipboard(buildShareUrl(false), 'Ссылка на поле скопирована.'));
+  $('copySeedResult').addEventListener('click', () => copyToClipboard(buildShareUrl(true), 'Ссылка с результатом скопирована.'));
+  $('seedVal').addEventListener('click', () => {
+    const s = mode === 'run' ? runBaseSeed : seed;
+    copyToClipboard(s, 'Сид скопирован: ' + s);
+  });
+  $('cellScale').addEventListener('input', (e) => {
+    boardScale = Number(e.target.value) / 100;
+    $('cellScaleLabel').textContent = e.target.value + '%';
+    saveMusicPrefs();
+    fitBoardCell();
+  });
+  $('reduceMotion').addEventListener('change', (e) => { reduceMotion = !!e.target.checked; saveMusicPrefs(); applyAccessibility(); });
+  $('colorBlind').addEventListener('change', (e) => { colorBlind = !!e.target.checked; saveMusicPrefs(); applyAccessibility(); });
   $('helpBtn').addEventListener('click', () => $('helpOverlay').classList.add('show'));
   $('closeHelp').addEventListener('click', () => $('helpOverlay').classList.remove('show'));
   $('helpOverlay').addEventListener('click', e => { if (e.target === $('helpOverlay')) $('helpOverlay').classList.remove('show'); });
@@ -1373,5 +1670,25 @@ document.addEventListener('keydown', e => {
   loadSidePrefs();
   applySideState();
   $('sideToggle').addEventListener('click', toggleSide);
-  startClassic('easy');
+  loadMusicPrefs();
+  applyAccessibility();
+
+  // Open a shared field from URL: ?seed=...&mode=classic|run&diff=easy|mid|hard&res=...
+  let urlSeed = '', urlMode = '', urlDiff = '', urlRes = '';
+  try {
+    const p = new URLSearchParams(location.search);
+    urlSeed = p.get('seed') || '';
+    urlMode = p.get('mode') || '';
+    urlDiff = p.get('diff') || '';
+    urlRes = p.get('res') || '';
+  } catch (_) {}
+  if (urlDiff && DIFFS[urlDiff]) diffKey = urlDiff;
+  if (urlSeed) setSeed(urlSeed);
+  if (urlMode === 'run') startRun(true, !!urlSeed);
+  else {
+    startClassic(diffKey, !!urlSeed);
+    if (urlMode === 'classic' && urlSeed) { /* shared classic field */ }
+  }
+  if (urlSeed) $('seedInput').value = urlSeed;
+  if (urlRes) setStatus('Соперник: ' + urlRes + ' · ваш сид ' + seed + '. Покажите, что вы лучше!', 'win');
 })();
