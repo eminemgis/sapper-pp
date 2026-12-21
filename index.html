@@ -1,0 +1,186 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Сапёр+: забег и магазин</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1 id="gameTitle" class="title-wave" aria-label="Сапёр Плюс">
+        <span class="tl" style="--i:0;--c:#ff7b72">С</span>
+        <span class="tl" style="--i:1;--c:#ffa657">а</span>
+        <span class="tl" style="--i:2;--c:#ffd866">п</span>
+        <span class="tl" style="--i:3;--c:#7ee787">ё</span>
+        <span class="tl" style="--i:4;--c:#56d4dd">р</span>
+        <span class="tl" style="--i:5;--c:#79c0ff">&nbsp;</span>
+        <span class="tl" style="--i:6;--c:#a5d6ff">П</span>
+        <span class="tl" style="--i:7;--c:#d2a8ff">л</span>
+        <span class="tl" style="--i:8;--c:#f2a7d8">ю</span>
+        <span class="tl" style="--i:9;--c:#ffb3d1">с</span>
+        <span class="tl plus" style="--i:10;--c:#ffd866">+</span>
+      </h1>
+      <div class="subtitle">Классика и забег на 10 раундов с магазином</div>
+    </div>
+    <div class="top-actions">
+      <div class="music-player" title="Музыкальный плеер">
+        <button id="musicPrev" title="Предыдущий трек">⏮</button>
+        <button id="musicBtn" title="Вкл/выкл музыку">▶</button>
+        <button id="musicNext" title="Следующий трек">⏭</button>
+        <span id="musicTrack" class="music-track">—</span>
+        <input id="musicSeek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция трека">
+        <span id="musicTime" class="time-label">0:00 / 0:00</span>
+        <button id="musicMode" title="Режим: по порядку">🔁</button>
+        <input id="musicVol" class="vol" type="range" min="0" max="100" value="35" aria-label="Громкость музыки">
+        <span id="musicVolLabel" class="vol-label">35%</span>
+      </div>
+      <div class="music-player" title="Звуковые эффекты">
+        <button id="soundBtn" title="Звуковые эффекты (M)">🔊 Эффекты</button>
+        <input id="sfxVol" class="vol" type="range" min="0" max="100" value="60" aria-label="Громкость эффектов">
+        <span id="sfxVolLabel" class="vol-label">60%</span>
+      </div>
+      <button id="helpBtn" title="Правила (H)">? Правила</button>
+      <button id="newBtn" class="primary" title="Новая игра (R)">↻ Новая игра</button>
+    </div>
+  </header>
+
+  <div class="toolbar card">
+    <div class="seg" id="modeSeg">
+      <button data-mode="classic" class="on">Классика</button>
+      <button data-mode="run">Забег</button>
+    </div>
+    <div class="seg" id="difficulty">
+      <button data-diff="easy" class="on">Лёгкий 9×9</button>
+      <button data-diff="mid">Средний 16×16</button>
+      <button data-diff="hard">Сложный 30×16</button>
+    </div>
+    <div id="roundBadge" class="mode-badge" style="display:none">Раунд <b id="roundVal">1/10</b></div>
+    <label class="train-ctrl" title="Показывает вероятность мины для неоткрытых клеток и подсвечивает область 3×3 у курсора">
+      <input type="checkbox" id="trainToggle"> Обучение
+    </label>
+    <div class="spacer"></div>
+    <button id="scanBtn" title="Сканер (S)">🔍 Сканер: <b id="scanCount">3</b></button>
+    <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
+    <span style="color:var(--muted);font-size:12px">ЛКМ — открыть · ПКМ — флаг</span>
+  </div>
+
+  <div class="hud">
+    <div class="stat card"><div class="label">Время</div><div class="value" id="timeVal">00:00</div></div>
+    <div class="stat card"><div class="label">Мины</div><div class="value" id="minesVal">10</div></div>
+    <div class="stat card"><div class="label">Очки</div><div class="value" id="scoreVal">0</div></div>
+    <div class="stat card combo"><div class="label">Комбо</div><div class="value" id="comboVal">×1</div></div>
+    <div class="stat card scan"><div class="label">Сканеры</div><div class="value" id="scannerVal">3</div></div>
+    <div class="stat card shield" id="shieldStat" style="display:none"><div class="label">Щиты</div><div class="value" id="shieldVal">0</div></div>
+    <div class="stat card bank" id="bankStat" style="display:none"><div class="label">Банк</div><div class="value" id="bankVal">0</div></div>
+    <div class="stat card" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
+    <div class="stat card treasure"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
+    <div class="stat card"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
+  </div>
+
+  <div class="combo-line card">
+    <span style="color:var(--muted)">Серия</span>
+    <div class="track"><div class="fill" id="comboFill"></div></div>
+    <span class="hint">Быстрые верные открытия усиливают множитель до ×8</span>
+  </div>
+
+  <div class="game-wrap">
+    <div class="board-panel card"><div id="board" role="grid" aria-label="Игровое поле"></div></div>
+    <div class="side card">
+      <h2>Как играть</h2>
+      <p><b>ЛКМ</b> — открыть клетку. <b>ПКМ</b> — поставить/снять флаг. Клик по уже открытой цифре с нужным числом флагов рядом открывает соседей.</p>
+      <p><b>🔍 Сканер</b> — расходник. Нажмите кнопку (или <span class="key">S</span>), затем кликните по закрытой клетке: сканер покажет, мина там или безопасно.</p>
+      <p><b>🛡 Щит</b> (забег) — спасает от одной мины. Клетка обезвреживается, игра продолжается.</p>
+      <p><b>❤️ Второй шанс</b> (забег) — покупается в магазине (700, 1 раз за раунд). Если подорвётесь без щита, раунд перезапустится.</p>
+      <p><b>✨ Безопасное открытие</b> (забег) — открывает случайную безопасную клетку (<span class="key">B</span>).</p>
+      <p><b>Комбо</b> — серия быстрых открытий в пределах 1,6 сек повышает множитель очков до ×8.</p>
+      <h2>Забег</h2>
+      <p>10 раундов, сложность растёт. Очки идут в <b>банк</b> (тратить в магазине) и в <b>счёт забега</b> (рекорд). Поражение от мины без щита — конец забега.</p>
+      <h2>Клавиши</h2>
+      <p><span class="key">←↑↓→</span> курсор · <span class="key">Enter</span> открыть<br>
+         <span class="key">F</span> флаг · <span class="key">S</span> сканер · <span class="key">B</span> безопасное открытие<br>
+         <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра</p>
+      <div class="status card" id="status">Выберите режим. В забеге очки можно тратить в магазине между раундами.</div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="helpOverlay">
+  <div class="modal card">
+    <h2>Правила и механики</h2>
+    <ul>
+      <li><b>Цель</b> — открыть все безопасные клетки. Первый клик всегда безопасен.</li>
+      <li><b>Число</b> показывает, сколько мин в 8 соседних клетках. Пустая клетка (0) открывает соседей волной.</li>
+      <li><b>Сканер (S):</b> нажмите кнопку сканера, затем кликните по закрытой клетке. Сканер покажет «мина» или «безопасно», не открывая клетку.</li>
+      <li><b>Щит (забег):</b> спасает от одной мины. Мина обезвреживается, игра продолжается.</li>
+      <li><b>Второй шанс (забег):</b> стоит 700 (как 2 щита), можно купить только 1 раз за раунд. Если подорвётесь без щита, текущий раунд перезапустится.</li>
+      <li><b>Безопасное открытие (B, забег):</b> открывает одну случайную безопасную закрытую клетку.</li>
+      <li><b>Комбо:</b> быстрые верные открытия (до 1,6 сек) дают множитель очков до ×8.</li>
+      <li><b>Обучение:</b> показывает вероятность мины для закрытых клеток в области 3×3 у курсора.</li>
+      <li><b>Классика:</b> свободная игра на выбранной сложности, рекорд сохраняется отдельно.</li>
+      <li><b>Забег:</b> 10 раундов с ростом сложности. После победы — магазин. Поражение без щита — полный рестарт забега.</li>
+    </ul>
+    <div class="close-row"><button class="primary" id="closeHelp">Понятно</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="shopOverlay">
+  <div class="modal card">
+    <h2 id="shopTitle">Магазин</h2>
+    <p id="shopSubtitle">Раунд пройден. Потратьте банк на бонусы перед следующим раундом.</p>
+    <div class="shop-top">
+      <span class="pill">Раунд пройден: <b id="shopRoundDone">1</b>/10</span>
+      <span class="pill">Банк: <b id="shopBank">0</b></span>
+      <span class="pill">Счёт забега: <b id="shopRunScore">0</b></span>
+    </div>
+    <div class="shop-grid">
+      <div class="shop-item">
+        <h3>🔍 Сканер +1</h3>
+        <p>Проверяет клетку: мина или безопасно. Не открывает клетку.</p>
+        <div class="row"><span class="price">150 очков</span><span class="pill">у вас: <b id="shopScanHave">0</b></span></div>
+        <button id="buyScan">Купить</button>
+      </div>
+      <div class="shop-item">
+        <h3>🛡 Щит +1</h3>
+        <p>Спасает от одной мины. Клетка обезвреживается, забег продолжается.</p>
+        <div class="row"><span class="price">350 очков</span><span class="pill">у вас: <b id="shopShieldHave">0</b>/2</span></div>
+        <button id="buyShield">Купить</button>
+      </div>
+      <div class="shop-item">
+        <h3>✨ Безопасное открытие</h3>
+        <p>Сразу открывает одну случайную безопасную закрытую клетку в раунде.</p>
+        <div class="row"><span class="price">250 очков</span><span class="pill">у вас: <b id="shopSafeHave">0</b></span></div>
+        <button id="buySafe">Купить</button>
+      </div>
+      <div class="shop-item">
+        <h3>❤️ Второй шанс</h3>
+        <p>Резервная жизнь на этот раунд: при ошибке без щита раунд перезапустится (1 раз за раунд). Дороже щита (как 2 щита).</p>
+        <div class="row"><span class="price">700 очков</span><span class="pill">в этом раунде: <b id="shopLifeHave">0</b>/1</span></div>
+        <button id="buyLife">Купить</button>
+      </div>
+    </div>
+    <div class="close-row">
+      <button class="primary" id="nextRoundBtn">Начать раунд 2</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="resultOverlay">
+  <div class="modal card">
+    <h2 id="resultTitle">Забег завершён</h2>
+    <p id="resultSubtitle"></p>
+    <div class="result-big" id="resultBig"></div>
+    <p id="resultDetail"></p>
+    <div class="close-row">
+      <button id="resultClose">Закрыть</button>
+      <button class="primary" id="resultRestart">Новый забег</button>
+    </div>
+  </div>
+</div>
+
+<audio id="bgMusic" preload="auto"></audio>
+<script src="game.js" defer></script>
+</body>
+</html>
