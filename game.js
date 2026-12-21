@@ -1209,8 +1209,7 @@ function popup(i, text) {
     try { ta.select(); ok = document.execCommand('copy'); } catch (_) {}
     ta.remove();
     if (ok) { setStatus(okMsg, 'win'); return; }
-    // последний вариант: показываем текст в поле и разворачиваем панель
-    if (sideCollapsed) { sideCollapsed = false; saveSidePrefs(); applySideState(); }
+    // последний вариант: показываем текст в поле сида тулбара
     $('seedInput').value = text;
     $('seedInput').select();
     setStatus('Скопируйте вручную (Ctrl+C): ' + text);
