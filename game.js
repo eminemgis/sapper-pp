@@ -59,6 +59,9 @@
   let scanArmed = false;
   let sfxVolume = 0.6;
 
+  // side panel collapse state
+  let sideCollapsed = false;
+
   // run stats
   let runStats = { roundsWon: 0, minesDefused: 0, treasures: 0, safeOpensUsed: 0, scansUsed: 0, maxCombo: 1, time: 0 };
 
@@ -1051,6 +1054,27 @@ function popup(i, text) {
     if (kind) el.classList.add(kind);
   }
 
+  // ---------- Side panel collapse ----------
+  function loadSidePrefs() {
+    try {
+      const v = localStorage.getItem('sapper-plus-side-collapsed');
+      if (v !== null) sideCollapsed = v === '1';
+    } catch (_) {}
+  }
+  function saveSidePrefs() {
+    try { localStorage.setItem('sapper-plus-side-collapsed', sideCollapsed ? '1' : '0'); } catch (_) {}
+  }
+  function applySideState() {
+    $('sidePanel').classList.toggle('collapsed', sideCollapsed);
+    $('sideToggle').textContent = sideCollapsed ? '▼' : '▲';
+    $('sideToggle').title = sideCollapsed ? 'Развернуть панель' : 'Свернуть панель';
+  }
+  function toggleSide() {
+    sideCollapsed = !sideCollapsed;
+    saveSidePrefs();
+    applySideState();
+  }
+
   function ensureAudio() {
     try {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1346,5 +1370,8 @@ document.addEventListener('keydown', e => {
   }, 2200);
 
   // Boot
+  loadSidePrefs();
+  applySideState();
+  $('sideToggle').addEventListener('click', toggleSide);
   startClassic('easy');
 })();

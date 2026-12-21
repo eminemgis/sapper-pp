@@ -165,6 +165,14 @@
   .status { margin-top:10px; padding:10px; border-radius:8px; background:#0d1117; border:1px solid var(--line); font-size:13px; min-height: 42px; }
   .status.win { border-color:#2ea043; color:#7ee787; }
   .status.lose { border-color:#da3633; color:#ffa198; }
+
+  /* Схлопываемая боковая панель */
+  .side-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+  .side-head h2 { margin:0; font-size:14px; flex:1; min-width:0; }
+  .side-head button { padding:2px 8px; font-size:12px; min-width:24px; line-height:1; }
+  .side.collapsed .side-content { display:none; }
+  .side.collapsed #sideToggle::before { content:'▼'; }
+  .side:not(.collapsed) #sideToggle::before { content:'▲'; }
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; padding:20px; z-index:50; }
   .overlay.show { display:flex; }
   .modal { max-width: 720px; width:100%; padding:22px; max-height: 90vh; overflow:auto; }
