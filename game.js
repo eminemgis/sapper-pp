@@ -775,6 +775,8 @@
       if (trainMode) renderTrainingHints();
       return;
     }
+    // Всплышка объяснения живёт только до следующего движения курсора.
+    hideHintTooltip();
     if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.remove('cursor');
     cursor = i;
     if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.add('cursor');
@@ -1190,13 +1192,28 @@ function popup(i, text) {
   }
   async function copyToClipboard(text, okMsg) {
     try {
-      await navigator.clipboard.writeText(text);
-      setStatus(okMsg, 'win');
-    } catch (_) {
-      $('seedInput').value = text;
-      $('seedInput').select();
-      setStatus('Скопируйте вручную (Ctrl+C): ' + text);
-    }
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        setStatus(okMsg, 'win');
+        return;
+      }
+    } catch (_) {}
+    // fallback для file:// — скрытое поле + execCommand
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    let ok = false;
+    try { ta.select(); ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    if (ok) { setStatus(okMsg, 'win'); return; }
+    // последний вариант: показываем текст в поле и разворачиваем панель
+    if (sideCollapsed) { sideCollapsed = false; saveSidePrefs(); applySideState(); }
+    $('seedInput').value = text;
+    $('seedInput').select();
+    setStatus('Скопируйте вручную (Ctrl+C): ' + text);
   }
   function startWithSeed(s) {
     const v = String(s || '').trim();
@@ -1233,6 +1250,11 @@ function popup(i, text) {
   // ---------- Conflicts & hints ----------
   let conflictSet = new Set();
   let hintTooltipTimer = null;
+  function hideHintTooltip() {
+    const tip = $('hintTooltip');
+    if (tip) tip.remove();
+    if (hintTooltipTimer) { clearTimeout(hintTooltipTimer); hintTooltipTimer = null; }
+  }
   function clearHint() {
     if (hintTarget) {
       const c = cells[hintTarget.index];
@@ -1240,9 +1262,7 @@ function popup(i, text) {
       if (hintTarget.sourceIdx != null && cells[hintTarget.sourceIdx]) cells[hintTarget.sourceIdx].el.classList.remove('reason-src');
     }
     hintTarget = null;
-    const tip = $('hintTooltip');
-    if (tip) tip.remove();
-    if (hintTooltipTimer) { clearTimeout(hintTooltipTimer); hintTooltipTimer = null; }
+    hideHintTooltip();
   }
   function showHintTooltip(i, text) {
     const el = cells[i] && cells[i].el;
@@ -1567,6 +1587,10 @@ document.addEventListener('keydown', e => {
   $('applySeed').addEventListener('click', () => startWithSeed($('seedInput').value));
   $('copySeedLink').addEventListener('click', () => copyToClipboard(buildShareUrl(false), 'Ссылка на поле скопирована.'));
   $('copySeedResult').addEventListener('click', () => copyToClipboard(buildShareUrl(true), 'Ссылка с результатом скопирована.'));
+  $('shareBtn').addEventListener('click', () => copyToClipboard(
+    buildShareUrl(true),
+    'Ссылка с сидом и результатом скопирована — отправьте её другу.'
+  ));
   $('seedVal').addEventListener('click', () => {
     const s = mode === 'run' ? runBaseSeed : seed;
     copyToClipboard(s, 'Сид скопирован: ' + s);

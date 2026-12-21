@@ -69,6 +69,7 @@
     <button id="scanBtn" title="Сканер (S)">🔍 Сканер: <b id="scanCount">3</b></button>
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
     <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
+    <button id="shareBtn" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
     <span style="color:var(--muted);font-size:12px">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
 
@@ -83,7 +84,7 @@
     <div class="stat card" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
     <div class="stat card treasure"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
     <div class="stat card"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
-    <div class="stat card"><div class="label">Сид</div><div class="value seed-value" id="seedVal">—</div></div>
+    <div class="stat card" title="Нажмите, чтобы скопировать сид. Вставьте его другу в поле «Сид» (панель «Поделиться полем») или просто отправьте ссылку кнопкой «Поделиться»."><div class="label">Сид ↗</div><div class="value seed-value" id="seedVal">—</div></div>
   </div>
 
   <div class="combo-line card">
