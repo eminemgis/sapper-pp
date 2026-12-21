@@ -469,8 +469,12 @@
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       if (c.open) { probs[i] = c.mine ? 1 : 0; continue; }
-      if (c.flag) { probs[i] = 1; continue; } // assume flagged mine
       if (c.defused) { probs[i] = 0; continue; }
+      // Сканированные клетки — достоверный факт: сканер не ошибается.
+      if (c.scan === 'safe') { probs[i] = 0; continue; } // точно безопасно
+      if (c.scan === 'mine') { probs[i] = 1; continue; } // точно мина
+      // Флаги — это допущение игрока, а не достоверный факт. Не считаем их
+      // за известные мины, иначе ошибочный флаг может пометить реальную мину как 0%.
       unknown.push(i);
     }
     if (!unknown.length) return probs;
@@ -493,8 +497,9 @@
       for (const n of ns) {
         const nc = cells[n];
         if (nc.open) { if (nc.mine || nc.defused) knownMines++; continue; }
-        if (nc.flag) { knownMines++; continue; }
         if (nc.defused) { knownMines++; continue; } // defused mine already revealed
+        if (nc.scan === 'mine') { knownMines++; continue; } // сканер нашёл мину
+        if (nc.scan === 'safe') continue; // сканер сказал — безопасно, не переменная
         vars.push(n);
       }
       if (!vars.length) continue;
@@ -503,9 +508,10 @@
     }
 
     // Global fallback
-    const flaggedCount = cells.reduce((a,c)=>a + ((!c.open && c.flag) ? 1 : 0), 0);
+    // Флаги — допущение игрока, не достоверный факт, поэтому не вычитаем их из
+    // оставшихся мин (иначе ошибочные флаги могут обнулить вероятность у мин).
     const defusedCount = cells.reduce((a,c)=>a + (c.defused ? 1 : 0), 0);
-    const minesLeft = Math.max(0, cfg.mines - flaggedCount - defusedCount);
+    const minesLeft = Math.max(0, cfg.mines - defusedCount);
     const globalP = unknown.length ? Math.max(0, Math.min(1, minesLeft / unknown.length)) : 0;
     for (const i of unknown) probs[i] = globalP;
 
