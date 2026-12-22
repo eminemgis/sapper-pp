@@ -263,13 +263,13 @@
   }
 
   function clearHint() {
-    if (hintTarget) {
-      const c = cells[hintTarget.index];
-      if (c) c.el.classList.remove('hint-safe', 'hint-mine');
-      if (hintTarget.sourceIdx != null && cells[hintTarget.sourceIdx]) cells[hintTarget.sourceIdx].el.classList.remove('reason-src');
-    }
+    const old = hintTarget;
     hintTarget = null;
     clearExplanation();
+    if (old) {
+      if (cells[old.index]) renderCell(old.index);
+      if (old.sourceIdx != null && cells[old.sourceIdx]) renderCell(old.sourceIdx);
+    }
   }
   function hideHintTooltip() {
     const tip = $('hintTooltip');
@@ -277,9 +277,10 @@
     if (hintTooltipTimer) { clearTimeout(hintTooltipTimer); hintTooltipTimer = null; }
   }
   function clearExplanation() {
-    if (explainSourceIdx >= 0 && cells[explainSourceIdx]) cells[explainSourceIdx].el.classList.remove('reason-src');
+    const old = explainSourceIdx;
     explainSourceIdx = -1;
     hideHintTooltip();
+    if (old >= 0 && cells[old]) renderCell(old);
   }
   function showHintTooltip(i, text) {
     const el = cells[i] && cells[i].el;
@@ -292,11 +293,14 @@
       document.body.appendChild(tip);
     }
     tip.textContent = text;
-    const r = el.getBoundingClientRect();
-    tip.style.left = (r.left + r.width / 2) + 'px';
-    tip.style.top = (r.top - 6) + 'px';
-    tip.style.transform = 'translate(-50%, -100%)';
     tip.style.display = 'block';
+    const r = el.getBoundingClientRect();
+    const halfW = tip.offsetWidth / 2;
+    const left = Math.max(halfW + 8, Math.min(window.innerWidth - halfW - 8, r.left + r.width / 2));
+    const below = r.top - 6 - tip.offsetHeight < 0;
+    tip.style.left = left + 'px';
+    tip.style.top = (below ? r.bottom + 6 : r.top - 6) + 'px';
+    tip.style.transform = below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)';
     if (hintTooltipTimer) clearTimeout(hintTooltipTimer);
     hintTooltipTimer = setTimeout(() => { hideHintTooltip(); }, 5000);
   }
@@ -320,8 +324,8 @@
     const h = V.findGuaranteed({ cells, w: cfg.w, h: cfg.h, started, ended });
     if (!h) { setStatus('Однозначного хода нет — решайте сами.'); return; }
     hintTarget = h;
-    cells[h.index].el.classList.add(h.kind === 'safe' ? 'hint-safe' : 'hint-mine');
-    if (h.sourceIdx != null && cells[h.sourceIdx]) cells[h.sourceIdx].el.classList.add('reason-src');
+    renderCell(h.index);
+    if (h.sourceIdx != null && cells[h.sourceIdx]) renderCell(h.sourceIdx);
     showHintTooltip(h.index, (h.kind === 'safe' ? '✓ Безопасно' : '⚠ Мина') + ' — ' + h.reason);
     setStatus('💡 ' + (h.kind === 'safe' ? 'Безопасная клетка' : 'Мина') + ': ' + h.reason);
     A.beep(h.kind === 'safe' ? 760 : 300, .08, 'sine', .06);
@@ -329,9 +333,10 @@
   function explainCell(i) {
     const r = V.explain({ cells, w: cfg.w, h: cfg.h, i });
     if (!r) return;
-    if (explainSourceIdx >= 0 && cells[explainSourceIdx]) cells[explainSourceIdx].el.classList.remove('reason-src');
+    const old = explainSourceIdx;
     explainSourceIdx = r.sourceIdx;
-    if (cells[r.sourceIdx]) cells[r.sourceIdx].el.classList.add('reason-src');
+    if (old >= 0 && old !== r.sourceIdx && cells[old]) renderCell(old);
+    renderCell(r.sourceIdx);
     showHintTooltip(i, r.text);
   }
   function renderConflicts() {
@@ -377,6 +382,7 @@
   function onLeft(i) {
     if (ended || paused) return;
     if ($('shopOverlay').classList.contains('show') || $('resultOverlay').classList.contains('show') || $('statsOverlay').classList.contains('show')) return;
+    clearHint();
     setCursor(i);
     if (scanArmed) { scan(i, { fromArmed: true }); return; }
     const c = cells[i];
@@ -397,6 +403,7 @@
   }
   function onRight(i) {
     if (ended || paused || cells[i].open) return;
+    clearHint();
     const c = cells[i];
     c.flag = !c.flag;
     flagCount += c.flag ? 1 : -1;
@@ -501,6 +508,7 @@
     const c = cells[i];
     if (c.open) { setStatus('Эта клетка уже открыта.'); return; }
     if (c.scan) { setStatus('Эта клетка уже просканирована.'); return; }
+    clearHint();
     c.scan = c.mine ? 'mine' : 'safe';
     scanners--;
     if (mode === 'run') { runScanners = scanners; runStats.scansUsed++; }
@@ -521,6 +529,7 @@
       if (!c.open && !c.mine && !c.flag) candidates.push(i);
     }
     if (!candidates.length) { setStatus('Нет безопасных закрытых клеток.'); return; }
+    clearHint();
     const i = candidates[Math.floor(Math.random() * candidates.length)];
     safeOpens--; runSafe = safeOpens; runStats.safeOpensUsed++;
     reveal(i); popup(i, '✨');
@@ -632,7 +641,7 @@
     if (c.adj && c.open && !c.mine) cls.push('n' + c.adj);
     if (conflictSet.has(i)) cls.push('conflict');
     if (hintTarget && hintTarget.index === i) cls.push(hintTarget.kind === 'safe' ? 'hint-safe' : 'hint-mine');
-    if (hintTarget && hintTarget.sourceIdx === i) cls.push('reason-src');
+    if (explainSourceIdx === i || (hintTarget && hintTarget.sourceIdx === i)) cls.push('reason-src');
     el.className = cls.join(' ');
     if (c.open) {
       if (c.defused) el.textContent = '🛡';
@@ -938,6 +947,8 @@
     else if (['1', '2', '3'].includes(e.key) && mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
   });
 
+  // Suppress native context menu on board gaps, outline edges and paused overlay.
+  boardEl.addEventListener('contextmenu', e => e.preventDefault());
   $('scanBtn').addEventListener('mousedown', e => e.preventDefault());
   $('scanBtn').addEventListener('click', e => {
     e.preventDefault();
@@ -969,7 +980,7 @@
     hintMode = p.hintMode = !!e.target.checked;
     S.savePrefs();
     applyAccessibility();
-    if (!hintMode) clearHint();
+    if (!hintMode) clearHint(); else explainCell(cursor);
     updateHud();
     setStatus(hintMode ? 'Подсказки включены: Q — подсказать ход, наведение — объяснение.' : 'Подсказки выключены.');
   });
