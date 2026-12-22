@@ -35,7 +35,7 @@
     const constraints = [];
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
-      if (!c.open || !c.adj) continue;
+      if (!c.open || c.mine || c.defused) continue;
       let known = 0;
       const vars = [];
       for (const n of C.neighbors(i, w, h)) {
@@ -80,6 +80,23 @@
       compCount++;
     }
 
+    function heuristicFallback(compVars) {
+      compVars.forEach(v => {
+        let best = globalP, found = false;
+        constraints.forEach(con => {
+          if (!con.vars.includes(v)) return;
+          // Flags are assumptions: never remove them from the unknown pool.
+          const pool = con.vars.filter(x => isUnknown(cells[x]));
+          if (!pool.length) return;
+          const p = C.clamp(con.need / pool.length, 0, 1);
+          best = found ? Math.max(best, p) : p;
+          found = true;
+        });
+        probs[v] = best;
+      });
+    }
+
+    const comps = [];
     for (let ci = 0; ci < compCount; ci++) {
       const localIndex = new Map();
       const compVars = vars.filter((v, i) => compId[i] === ci);
@@ -97,13 +114,16 @@
       });
 
       const n = compVars.length;
+      const maxK = Math.min(n, minesLeft);
       const assignment = Array(n).fill(-1);
-      const mineCount = Array(n).fill(0);
+      // dist[k]: number of solutions with k mines; perVar[i][k]: those with var i mined.
+      const dist = new Array(maxK + 1).fill(0);
+      const perVar = compVars.map(() => new Array(maxK + 1).fill(0));
       const order = compVars.map((_, i) => i).sort((a, b) =>
-        uniq.filter(c => c.vars.includes(b)).length - uniq.filter(c => c.vars.includes(a)).length
+        uniq.filter(c => c.vars.includes(a)).length - uniq.filter(c => c.vars.includes(b)).length
       );
-      let solutions = 0, aborted = false;
-      const MAX_SOLUTIONS = 5000;
+      let solutions = 0, nodes = 0, aborted = false;
+      const MAX_SOLUTIONS = 5000, MAX_NODES = 150000;
 
       function partialOk() {
         for (const con of uniq) {
@@ -116,8 +136,8 @@
         }
         return true;
       }
-      function dfs(pos) {
-        if (aborted || solutions >= MAX_SOLUTIONS) { aborted = true; return; }
+      function dfs(pos, mines) {
+        if (aborted || solutions >= MAX_SOLUTIONS || ++nodes > MAX_NODES) { aborted = true; return; }
         let p = pos;
         while (p < order.length && assignment[order[p]] !== -1) p++;
         if (p >= order.length) {
@@ -127,37 +147,84 @@
             if (placed !== con.need) return;
           }
           solutions++;
-          for (let i = 0; i < n; i++) if (assignment[i] === 1) mineCount[i]++;
+          if (mines <= maxK) {
+            dist[mines]++;
+            for (let i = 0; i < n; i++) if (assignment[i] === 1) perVar[i][mines]++;
+          }
           return;
         }
         const v = order[p];
-        for (const val of [0, 1]) {
-          assignment[v] = val;
-          if (partialOk()) dfs(p + 1);
-          assignment[v] = -1;
-          if (aborted) return;
-        }
+        assignment[v] = 0;
+        if (partialOk()) dfs(p + 1, mines);
+        assignment[v] = 1;
+        if (partialOk()) dfs(p + 1, mines + 1);
+        assignment[v] = -1;
+        if (aborted) return;
       }
-      dfs(0);
+      dfs(0, 0);
+      comps.push({ compVars, aborted: aborted || solutions === 0, dist, perVar });
+    }
 
-      if (!aborted && solutions > 0) {
-        compVars.forEach((v, i) => { probs[v] = mineCount[i] / solutions; });
-      } else {
-        compVars.forEach(v => {
-          let best = globalP, found = false;
-          constraints.forEach(con => {
-            if (!con.vars.includes(v)) return;
-            // Flags are assumptions: never remove them from the unknown pool.
-            const pool = con.vars.filter(x => isUnknown(cells[x]));
-            if (!pool.length) return;
-            const p = C.clamp(con.need / pool.length, 0, 1);
-            best = found ? Math.max(best, p) : p;
-            found = true;
+    if (!comps.some(c => c.aborted)) {
+      // Global mine count constrains every component: weight each component's
+      // solutions by the ways to distribute the remaining mines over free cells.
+      const freeN = unknown.length - vars.length;
+      function choose(n, k) {
+        if (k < 0 || k > n) return 0;
+        k = Math.min(k, n - k);
+        let res = 1;
+        for (let i = 1; i <= k; i++) res = res * (n - k + i) / i;
+        return res;
+      }
+      function convolve(a, b) {
+        // Any component mine total above minesLeft is impossible globally.
+        const outLen = Math.min(a.length + b.length - 1, minesLeft + 1);
+        const out = new Array(outLen).fill(0);
+        for (let i = 0; i < a.length && i < outLen; i++) {
+          if (!a[i]) continue;
+          for (let j = 0; j < b.length && i + j < outLen; j++) out[i + j] += a[i] * b[j];
+        }
+        return out;
+      }
+      const maxCompMines = comps.reduce((s, c) => s + (c.dist.length - 1), 0);
+      const weight = new Array(maxCompMines + 1);
+      for (let k = 0; k <= maxCompMines; k++) weight[k] = choose(freeN, minesLeft - k);
+
+      const prefix = [[1]];
+      comps.forEach(c => prefix.push(convolve(prefix[prefix.length - 1], c.dist)));
+      const suffix = new Array(comps.length + 1);
+      suffix[comps.length] = [1];
+      for (let ci = comps.length - 1; ci >= 0; ci--) suffix[ci] = convolve(comps[ci].dist, suffix[ci + 1]);
+
+      let total = 0;
+      for (let k = 0; k < prefix[comps.length].length; k++) total += prefix[comps.length][k] * (weight[k] || 0);
+      if (total > 0) {
+        comps.forEach((c, ci) => {
+          const otherDist = convolve(prefix[ci], suffix[ci + 1]);
+          const otherW = new Array(c.dist.length).fill(0);
+          for (let s = 0; s < otherDist.length; s++) {
+            if (!otherDist[s]) continue;
+            for (let kc = 0; kc < c.dist.length; kc++) {
+              const idx = kc + s;
+              if (idx <= maxCompMines && weight[idx]) otherW[kc] += otherDist[s] * weight[idx];
+            }
+          }
+          c.compVars.forEach((v, i) => {
+            let num = 0;
+            for (let kc = 0; kc < c.dist.length; kc++) num += c.perVar[i][kc] * otherW[kc];
+            probs[v] = C.clamp(num / total, 0, 1);
           });
-          probs[v] = best;
         });
+        let freeNum = 0;
+        for (let k = 0; k < prefix[comps.length].length; k++) {
+          if (freeN > 0 && k <= maxCompMines) freeNum += prefix[comps.length][k] * choose(freeN - 1, minesLeft - k - 1);
+        }
+        const freeP = freeN > 0 ? C.clamp(freeNum / total, 0, 1) : globalP;
+        unknown.forEach(i => { if (!varIndex.has(i)) probs[i] = freeP; });
+        return probs;
       }
     }
+    comps.forEach(c => heuristicFallback(c.compVars));
 
     unknown.forEach(i => {
       if (probs[i] == null || !isFinite(probs[i])) probs[i] = globalP;
@@ -172,7 +239,7 @@
     if (!started || ended || !cells) return null;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
-      if (!c.open || !c.adj) continue;
+      if (!c.open || c.mine || c.defused) continue;
       let known = 0;
       const vars = [];
       for (const n of C.neighbors(i, w, h)) {
@@ -181,12 +248,16 @@
         if (isUnknown(nc)) vars.push(n);
       }
       if (!vars.length) continue;
+      // Flags are not trusted as facts, but a hint must point at a cell the player
+      // can actually act on (not one they have already flagged).
+      const actionable = vars.filter(n => !cells[n].flag);
+      if (!actionable.length) continue;
       const need = c.adj - known;
       if (need <= 0) {
-        return { index: vars[0], kind: 'safe', sourceIdx: i, reason: `цифра ${c.adj}: все мины уже известны` };
+        return { index: actionable[0], kind: 'safe', sourceIdx: i, reason: `цифра ${c.adj}: все мины уже известны` };
       }
       if (need >= vars.length) {
-        return { index: vars[0], kind: 'mine', sourceIdx: i, reason: `цифра ${c.adj}: закрыто ровно столько клеток, сколько мин осталось` };
+        return { index: actionable[0], kind: 'mine', sourceIdx: i, reason: `цифра ${c.adj}: закрыто ровно столько клеток, сколько мин осталось` };
       }
     }
     return null;
@@ -225,7 +296,7 @@
     if (!started || ended || !cells) return out;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
-      if (!c.open || !c.adj) continue;
+      if (!c.open || c.mine || c.defused) continue;
       let claimed = 0, unknown = 0;
       for (const n of C.neighbors(i, w, h)) {
         const nc = cells[n];
