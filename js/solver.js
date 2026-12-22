@@ -9,11 +9,11 @@
   function isUnknown(c) { return !c.open && !c.defused && !c.scan; }
   function isScannedSafe(c) { return c.scan === 'safe'; }
 
-  // Returns probability array. Flags are assumptions and are deliberately ignored.
-  function calcProbabilities(input) {
-    const { cells, w, h, mines, started } = input;
+  // Returns { probs, exact }. Flags are assumptions and are deliberately ignored.
+  function solveProbabilities(input) {
+    const { cells, w, h, mines = cells.length, started } = input;
     const probs = Array(cells.length).fill(null);
-    if (!cells.length) return probs;
+    if (!cells.length) return { probs, exact: true };
 
     const unknown = [];
     for (let i = 0; i < cells.length; i++) {
@@ -24,12 +24,12 @@
       if (c.scan === 'mine') { probs[i] = 1; continue; }
       unknown.push(i);
     }
-    if (!unknown.length) return probs;
+    if (!unknown.length) return { probs, exact: true };
 
     if (!started) {
       const p = C.clamp(mines / cells.length, 0, 1);
       unknown.forEach(i => { probs[i] = p; });
-      return probs;
+      return { probs, exact: true };
     }
 
     const constraints = [];
@@ -50,10 +50,12 @@
     }
 
     const defusedCount = cells.reduce((a, c) => a + (c.defused ? 1 : 0), 0);
-    const minesLeft = Math.max(0, mines - defusedCount);
+    const scannedMines = cells.reduce((a, c) => a + (c.scan === 'mine' && !c.open ? 1 : 0), 0);
+    // Scanned mines and defused mines are already removed from the unknown pool.
+    const minesLeft = Math.max(0, mines - defusedCount - scannedMines);
     const globalP = unknown.length ? C.clamp(minesLeft / unknown.length, 0, 1) : 0;
     unknown.forEach(i => { probs[i] = globalP; });
-    if (!constraints.length) return probs;
+    if (!constraints.length) return { probs, exact: true };
 
     // Split into independent components, then enumerate consistent assignments.
     const varIndex = new Map();
@@ -119,47 +121,53 @@
       // dist[k]: number of solutions with k mines; perVar[i][k]: those with var i mined.
       const dist = new Array(maxK + 1).fill(0);
       const perVar = compVars.map(() => new Array(maxK + 1).fill(0));
-      const order = compVars.map((_, i) => i).sort((a, b) =>
-        uniq.filter(c => c.vars.includes(a)).length - uniq.filter(c => c.vars.includes(b)).length
-      );
+      const degree = new Array(n).fill(0);
+      uniq.forEach(con => con.vars.forEach(vi => degree[vi]++));
+      const order = compVars.map((_, i) => i).sort((a, b) => degree[b] - degree[a]);
+      // Maintain per-constraint placed/unknown counts incrementally so each DFS
+      // step only touches constraints containing the assigned variable.
+      const conOf = compVars.map(() => []);
+      const placed = new Int32Array(uniq.length);
+      const unknownCount = new Int32Array(uniq.length);
+      uniq.forEach((con, ci) => {
+        unknownCount[ci] = con.vars.length;
+        con.vars.forEach(vi => conOf[vi].push(ci));
+      });
+      const violated = ci => placed[ci] > uniq[ci].need || placed[ci] + unknownCount[ci] < uniq[ci].need;
+      let badCount = 0;
+      uniq.forEach((_, ci) => { if (violated(ci)) badCount++; });
+      function setVar(vi, val) {
+        const prev = assignment[vi];
+        if (prev === val) return;
+        for (const ci of conOf[vi]) {
+          if (violated(ci)) badCount--;
+          if (prev === -1) unknownCount[ci]--; else if (prev === 1) placed[ci]--;
+          if (val === -1) unknownCount[ci]++; else if (val === 1) placed[ci]++;
+          if (violated(ci)) badCount++;
+        }
+        assignment[vi] = val;
+      }
       let solutions = 0, nodes = 0, aborted = false;
       const MAX_SOLUTIONS = 5000, MAX_NODES = 150000;
 
-      function partialOk() {
-        for (const con of uniq) {
-          let placed = 0, unknownCount = 0;
-          for (const vi of con.vars) {
-            if (assignment[vi] === 1) placed++;
-            else if (assignment[vi] === -1) unknownCount++;
-          }
-          if (placed > con.need || placed + unknownCount < con.need) return false;
-        }
-        return true;
-      }
       function dfs(pos, mines) {
         if (aborted || solutions >= MAX_SOLUTIONS || ++nodes > MAX_NODES) { aborted = true; return; }
+        if (badCount > 0 || mines > maxK) return;
         let p = pos;
         while (p < order.length && assignment[order[p]] !== -1) p++;
         if (p >= order.length) {
-          for (const con of uniq) {
-            let placed = 0;
-            for (const vi of con.vars) if (assignment[vi] === 1) placed++;
-            if (placed !== con.need) return;
-          }
+          // Every variable is assigned, so badCount === 0 means placed === need for all constraints.
           solutions++;
-          if (mines <= maxK) {
-            dist[mines]++;
-            for (let i = 0; i < n; i++) if (assignment[i] === 1) perVar[i][mines]++;
-          }
+          dist[mines]++;
+          for (let i = 0; i < n; i++) if (assignment[i] === 1) perVar[i][mines]++;
           return;
         }
         const v = order[p];
-        assignment[v] = 0;
-        if (partialOk()) dfs(p + 1, mines);
-        assignment[v] = 1;
-        if (partialOk()) dfs(p + 1, mines + 1);
-        assignment[v] = -1;
-        if (aborted) return;
+        setVar(v, 0);
+        dfs(p + 1, mines);
+        setVar(v, 1);
+        dfs(p + 1, mines + 1);
+        setVar(v, -1);
       }
       dfs(0, 0);
       comps.push({ compVars, aborted: aborted || solutions === 0, dist, perVar });
@@ -221,7 +229,7 @@
         }
         const freeP = freeN > 0 ? C.clamp(freeNum / total, 0, 1) : globalP;
         unknown.forEach(i => { if (!varIndex.has(i)) probs[i] = freeP; });
-        return probs;
+        return { probs, exact: true };
       }
     }
     comps.forEach(c => heuristicFallback(c.compVars));
@@ -230,13 +238,16 @@
       if (probs[i] == null || !isFinite(probs[i])) probs[i] = globalP;
       probs[i] = C.clamp(probs[i], 0, 1);
     });
-    return probs;
+    return { probs, exact: false };
   }
 
-  // One-number guaranteed moves. Flags are still not trusted as facts.
-  function findGuaranteed(input) {
-    const { cells, w, h, started, ended } = input;
-    if (!started || ended || !cells) return null;
+  function calcProbabilities(input) {
+    return solveProbabilities(input).probs;
+  }
+
+  // Cheap one-number deduction, used as a fast path and as a fallback on huge boards.
+  function singleNumberHint(input, kind) {
+    const { cells, w, h } = input;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       if (!c.open || c.mine || c.defused) continue;
@@ -248,19 +259,52 @@
         if (isUnknown(nc)) vars.push(n);
       }
       if (!vars.length) continue;
-      // Flags are not trusted as facts, but a hint must point at a cell the player
-      // can actually act on (not one they have already flagged).
-      const actionable = vars.filter(n => !cells[n].flag);
-      if (!actionable.length) continue;
+      // Flags are not trusted as facts, but a hint must point at an actionable cell.
+      const targets = vars.filter(n => !cells[n].flag);
+      if (!targets.length) continue;
       const need = c.adj - known;
-      if (need <= 0) {
-        return { index: actionable[0], kind: 'safe', sourceIdx: i, reason: `цифра ${c.adj}: все мины уже известны` };
+      if (kind === 'safe' && need <= 0) {
+        return { index: targets[0], kind: 'safe', sourceIdx: i, reason: `цифра ${c.adj}: все мины уже известны` };
       }
-      if (need >= vars.length) {
-        return { index: actionable[0], kind: 'mine', sourceIdx: i, reason: `цифра ${c.adj}: закрыто ровно столько клеток, сколько мин осталось` };
+      if (kind === 'mine' && need >= vars.length) {
+        return { index: targets[0], kind: 'mine', sourceIdx: i, reason: `цифра ${c.adj}: закрыто ровно столько клеток, сколько мин осталось` };
       }
     }
     return null;
+  }
+
+  // Guaranteed moves from all constraints and the global mine count.
+  // Flags are not trusted as facts, and hints never point at an already flagged cell.
+  function findGuaranteed(input) {
+    const { cells, started, ended } = input;
+    if (!started || ended || !cells) return null;
+    const actionable = [];
+    for (let i = 0; i < cells.length; i++) if (isUnknown(cells[i]) && !cells[i].flag) actionable.push(i);
+    if (!actionable.length) return null;
+
+    // Fast path: an obvious safe move needs no full enumeration.
+    const quickSafe = singleNumberHint(input, 'safe');
+    if (quickSafe) return quickSafe;
+
+    const { probs, exact } = solveProbabilities(input);
+    if (exact) {
+      // Prefer a guaranteed safe cell over a guaranteed mine.
+      for (const kind of ['safe', 'mine']) {
+        const target = kind === 'safe' ? 0 : 1;
+        for (const i of actionable) {
+          if (probs[i] !== target) continue;
+          const why = explain({ cells, w: input.w, h: input.h, i });
+          if (why && why.kind === kind) {
+            const reason = why.text.includes(' — ') ? why.text.split(' — ').slice(1).join(' — ') : why.text;
+            return { index: i, kind, sourceIdx: why.sourceIdx, reason };
+          }
+          return { index: i, kind, sourceIdx: null, reason: 'следует из всех открытых цифр и общего числа мин' };
+        }
+      }
+    }
+
+    // Fallback for very large boards where exact enumeration was aborted.
+    return singleNumberHint(input, 'mine');
   }
 
   // Hover explanation for a closed cell.
@@ -271,7 +315,7 @@
     if (c.open || c.flag || c.defused || c.scan) return null;
     for (let j = 0; j < cells.length; j++) {
       const src = cells[j];
-      if (!src.open || !src.adj) continue;
+      if (!src.open || src.mine || src.defused) continue;
       const ns = C.neighbors(j, w, h);
       if (!ns.includes(i)) continue;
       let known = 0;

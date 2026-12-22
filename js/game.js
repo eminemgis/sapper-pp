@@ -321,7 +321,7 @@
     if (!started || ended || paused) { setStatus('Подсказка доступна только во время игры.'); return; }
     if (!hintMode) { setStatus('Включите режим «Подсказки» в панели.'); return; }
     clearHint();
-    const h = V.findGuaranteed({ cells, w: cfg.w, h: cfg.h, started, ended });
+    const h = V.findGuaranteed({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started, ended });
     if (!h) { setStatus('Однозначного хода нет — решайте сами.'); return; }
     hintTarget = h;
     renderCell(h.index);
