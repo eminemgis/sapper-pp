@@ -82,6 +82,10 @@
     return a;
   }
   function shuffle(a) { return shuffleWith(a, rand); }
+  function choice(a, randFn) {
+    if (!a || !a.length) return undefined;
+    return a[Math.floor((randFn || rand)() * a.length)];
+  }
 
   function neighbors(i, w, h) {
     if (i < 0 || i >= w * h) return [];
@@ -172,7 +176,7 @@
   Sapper.core = {
     DIFFS, RUN_ROUNDS, COMBO_MS, SHOP,
     xmur3, mulberry32, rngFor, makeSeed, setSeed, getSeed, rand,
-    shuffle, shuffleWith, neighbors, trainingArea, adjFor, generateBoard,
+    shuffle, shuffleWith, choice, neighbors, trainingArea, adjFor, generateBoard,
     fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity
   };
 

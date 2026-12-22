@@ -85,6 +85,7 @@
     <button id="dailyBtn" title="Ежедневный челлендж: одно поле на всех, свой рекорд дня">📅 День</button>
     <span id="dailyBadge" class="mode-badge" title="Ваш лучший результат в ежедневном челлендже">Рекорд дня: <b id="dailyBest">0</b></span>
     <button id="statsBtn" title="Статистика игр (Statistics)">📊 Статистика</button>
+    <button id="reviewBtn" title="Разбор последней партии" style="display:none">🔎 Разбор</button>
     <button id="resumeBtn" title="Продолжить незавершённый забег" style="display:none">▶ Продолжить забег</button>
     <span class="toolbar-hint">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
@@ -213,6 +214,14 @@
     <h2>📊 Статистика</h2>
     <div id="statsBody"></div>
     <div class="close-row"><button class="primary" id="statsClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="reviewOverlay">
+  <div class="modal card">
+    <h2>🔎 Разбор партии</h2>
+    <div id="reviewBody"></div>
+    <div class="close-row"><button class="primary" id="reviewClose">Закрыть</button></div>
   </div>
 </div>
 

@@ -355,5 +355,46 @@
     return out;
   }
 
-  Sapper.solver = { calcProbabilities, findGuaranteed, explain, findConflicts };
+  // Replays a compact move log up to the fatal move and reports what was
+  // knowable at that moment. Pure: no DOM, no RNG, no hidden state.
+  function reviewMistake(input) {
+    const { board, w, h, mines, history, fatalIdx } = input;
+    if (!board || !Array.isArray(history) || !history.length) return null;
+    let fatalPos = -1;
+    for (let k = history.length - 1; k >= 0; k--) {
+      if (history[k].fatal != null) { fatalPos = k; break; }
+    }
+    if (fatalPos < 0) return null;
+    const state = Array.from({ length: w * h }, (_, i) => ({
+      mine: board.mines.has(i), adj: board.adj[i], open: false,
+      flag: false, defused: false, scan: ''
+    }));
+    for (let k = 0; k < fatalPos; k++) {
+      const e = history[k];
+      if (e.k === 'flag') { if (state[e.i]) state[e.i].flag = !!e.on; continue; }
+      if (e.k === 'scan') { if (state[e.i]) state[e.i].scan = e.res; continue; }
+      const defused = e.defused || [];
+      const opened = e.opened || [];
+      defused.forEach(i => {
+        if (state[i]) { state[i].defused = true; state[i].open = true; state[i].flag = false; state[i].scan = ''; }
+      });
+      opened.forEach(i => {
+        if (state[i]) { state[i].open = true; state[i].flag = false; }
+      });
+    }
+    const target = history[fatalPos].fatal;
+    const analyze = { cells: state, w, h, mines, started: true, ended: false };
+    const { probs, exact } = solveProbabilities(analyze);
+    return {
+      fatalIdx: target,
+      move: fatalPos + 1,
+      prob: state[target] ? probs[target] : null,
+      exact,
+      hint: findGuaranteed(analyze),
+      conflicts: [...findConflicts(analyze)],
+      state
+    };
+  }
+
+  Sapper.solver = { calcProbabilities, solveProbabilities, findGuaranteed, explain, findConflicts, reviewMistake };
 })();

@@ -191,6 +191,19 @@
   .price { color:var(--gold); font-weight:700; font-variant-numeric:tabular-nums; }
   .shop-item button { width:100%; margin-top:10px; }
   .result-big { font-size: 18px; color: var(--text); margin: 8px 0 4px; }
+  .review-board-wrap { overflow-x:auto; padding:6px 0 10px; }
+  .review-board { display:grid; gap:2px; width:max-content; }
+  .review-cell {
+    width:20px; height:20px; display:flex; align-items:center; justify-content:center;
+    border:1px solid var(--line); border-radius:3px; background:#0d1117;
+    font-size:11px; line-height:1; color:var(--text);
+  }
+  .review-cell.open { background:#1f2937; color:#c9d1d9; }
+  .review-cell.flag { color:var(--gold); }
+  .review-cell.hint-safe { border-color:var(--green); box-shadow:0 0 0 1px var(--green); color:var(--green); font-weight:700; }
+  .review-cell.hint-mine { border-color:var(--red); box-shadow:0 0 0 1px var(--red); color:var(--red); font-weight:700; }
+  .review-cell.conflict { outline:2px solid var(--gold); outline-offset:-2px; }
+  .review-cell.fatal { background:#4a1d1f; border-color:var(--red); }
   @media (max-width: 980px) { .game-wrap { grid-template-columns: 1fr; } .side { order: -1; } }
   @media (max-width: 640px) { .hud { grid-template-columns: repeat(2, 1fr); } .stat .value { font-size: 18px; } }
 

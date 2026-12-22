@@ -36,6 +36,8 @@
   let seed = '', runBaseSeed = '';
   let conflictSet = new Set();
   let hintTooltipTimer = null, explainSourceIdx = -1;
+  let history = [], reviewData = null;
+  let boardVersion = 0, lastTrainKey = '';
 
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
 
@@ -111,6 +113,10 @@
     paused = false; pauseStartedAt = 0;
     clearHint();
     conflictSet = new Set();
+    history = restore && Array.isArray(restore.history) ? restore.history : [];
+    reviewData = null;
+    $('reviewBtn').style.display = 'none';
+    lastTrainKey = '';
     setScanArmed(false);
     applyInventoryToRound();
 
@@ -201,6 +207,7 @@
   function closeOverlays() {
     $('shopOverlay').classList.remove('show');
     $('resultOverlay').classList.remove('show');
+    $('reviewOverlay').classList.remove('show');
   }
 
   function generate(safeIdx) {
@@ -229,6 +236,7 @@
   }
 
   function clearTrainingHints() {
+    lastTrainKey = '';
     for (const c of cells) {
       c.el.classList.remove('teach-frame', 'prob-cell');
       const prob = c.el.querySelector('.prob');
@@ -240,8 +248,15 @@
     }
   }
   function renderTrainingHints() {
+    if (!trainMode || ended || cursor < 0) {
+      if (lastTrainKey) { clearTrainingHints(); lastTrainKey = ''; }
+      return;
+    }
+    // Recompute only when the cursor or the board actually changed.
+    const key = cursor + ':' + boardVersion + ':' + (started ? 1 : 0);
+    if (key === lastTrainKey) return;
     clearTrainingHints();
-    if (!trainMode || ended || cursor < 0) return;
+    lastTrainKey = key;
     const frame = C.trainingArea(cursor, cfg.w, cfg.h);
     frame.forEach(i => { if (!cells[i].open) cells[i].el.classList.add('teach-frame'); });
     const probs = V.calcProbabilities({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started });
@@ -392,14 +407,17 @@
     if (c.mine) {
       const haveShield = (mode === 'run' ? runShields : shields) > 0;
       if (haveShield) {
+        history.push({ k: 'open', i, defused: [i] });
         defuseMine(i);
         const left = mode === 'run' ? runShields : shields;
         setStatus(`Щит спас! Мина обезврежена. Осталось щитов: ${left}.`);
         updateHud(); checkWin(); return;
       }
+      history.push({ k: 'open', i, fatal: i });
       lose(i); return;
     }
-    reveal(i); bumpCombo(); checkWin();
+    history.push({ k: 'open', i, opened: reveal(i) });
+    bumpCombo(); checkWin();
   }
   function onRight(i) {
     if (ended || paused || cells[i].open) return;
@@ -407,6 +425,7 @@
     const c = cells[i];
     c.flag = !c.flag;
     flagCount += c.flag ? 1 : -1;
+    history.push({ k: 'flag', i, on: c.flag });
     renderCell(i);
     A.beep(c.flag ? 520 : 360, .05, 'square', .05);
     updateHud();
@@ -423,25 +442,29 @@
     if (mineTargets.length) {
       const available = mode === 'run' ? runShields : shields;
       if (available >= mineTargets.length) {
-        mineTargets.forEach(defuseMine);
         const safeTargets = targets.filter(n => !cells[n].mine);
-        if (safeTargets.length) { reveal(safeTargets); bumpCombo(); }
+        const opened = safeTargets.length ? reveal(safeTargets) : [];
+        history.push({ k: 'chord', i, defused: mineTargets.slice(), opened });
+        mineTargets.forEach(defuseMine);
+        if (safeTargets.length) bumpCombo();
         const left = mode === 'run' ? runShields : shields;
         setStatus(`Щит обезвредил мину (${mineTargets.length}). Осталось щитов: ${left}.`);
         updateHud(); checkWin(); return;
       }
+      history.push({ k: 'chord', i, fatal: mineTargets[0] });
       lose(mineTargets[0]); return;
     }
-    reveal(targets); bumpCombo(); checkWin();
+    history.push({ k: 'chord', i, opened: reveal(targets) });
+    bumpCombo(); checkWin();
   }
   function reveal(start) {
     const queue = Array.isArray(start) ? start.slice() : [start];
-    let openedNow = 0;
+    const openedList = [];
     while (queue.length) {
       const i = queue.pop();
       const c = cells[i];
       if (!c || c.open || c.flag || c.mine) continue;
-      c.open = true; openedCount++; openedNow++;
+      c.open = true; openedCount++; openedList.push(i);
       renderCell(i);
       if (c.treasure) {
         treasuresFound++;
@@ -457,18 +480,18 @@
         });
       }
     }
-    if (openedNow <= 0) return;
-    if (openedNow > 1) {
+    if (openedList.length > 1) {
       A.beep(180, .08, 'sine', .07);
       setTimeout(() => A.beep(280, .08, 'sine', .06), 35);
       setTimeout(() => A.beep(420, .09, 'triangle', .055), 75);
       setTimeout(() => A.beep(660, .11, 'triangle', .045), 120);
-      if (openedNow >= 8) setTimeout(() => A.beep(880, .12, 'sine', .04), 170);
+      if (openedList.length >= 8) setTimeout(() => A.beep(880, .12, 'sine', .04), 170);
     } else {
       const pitch = 460 + Math.min(combo, 8) * 35;
       A.beep(pitch, .08, 'triangle', .07);
       setTimeout(() => A.beep(pitch * 1.45, .06, 'sine', .04), 35);
     }
+    return openedList;
   }
   function bumpCombo() {
     const now = paused ? (pauseStartedAt || Date.now()) : Date.now();
@@ -510,6 +533,7 @@
     if (c.scan) { setStatus('Эта клетка уже просканирована.'); return; }
     clearHint();
     c.scan = c.mine ? 'mine' : 'safe';
+    history.push({ k: 'scan', i, res: c.scan });
     scanners--;
     if (mode === 'run') { runScanners = scanners; runStats.scansUsed++; }
     setScanArmed(false);
@@ -530,9 +554,10 @@
     }
     if (!candidates.length) { setStatus('Нет безопасных закрытых клеток.'); return; }
     clearHint();
-    const i = candidates[Math.floor(Math.random() * candidates.length)];
+    const i = C.choice(candidates);
+    history.push({ k: 'safe', i, opened: reveal(i) });
     safeOpens--; runSafe = safeOpens; runStats.safeOpensUsed++;
-    reveal(i); popup(i, '✨');
+    popup(i, '✨');
     setStatus('Безопасное открытие: клетка открыта.');
     bumpCombo(); checkWin();
   }
@@ -574,19 +599,24 @@
     $('comboFill').style.width = '0%';
     A.beep(140, .18, 'sawtooth', .08);
     setTimeout(() => A.beep(90, .3, 'sawtooth', .06), 160);
+    const firstOpen = history.find(e => e.k === 'open');
+    const board = C.generateBoard(seed, cfg.w, cfg.h, cfg.mines, firstOpen ? firstOpen.i : undefined);
+    reviewData = V.reviewMistake({ board, w: cfg.w, h: cfg.h, mines: cfg.mines, history, fatalIdx: idx });
+    $('reviewBtn').style.display = reviewData ? '' : 'none';
+    const tip = reviewData && reviewData.hint ? ' Нажмите «🔎 Разбор», чтобы увидеть упущенный ход.' : '';
     recordFinish(false);
     if (mode === 'run') {
       persistInventoryFromRound();
       if (runScore > S.getRunBest()) S.setRunBest(runScore);
       S.clearRun();
       updateHud();
-      setStatus(`💥 Мина. Забег окончен на раунде ${runRound + 1}/10. Счёт забега: ${runScore}.`, 'lose');
+      setStatus(`💥 Мина. Забег окончен на раунде ${runRound + 1}/10. Счёт забега: ${runScore}.${tip}`, 'lose');
       showRunResult(false);
     } else {
       if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
       if (isDaily) updateDailyBadge();
       updateHud();
-      setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».', 'lose');
+      setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».' + tip, 'lose');
     }
   }
   function checkWin() {
@@ -614,9 +644,9 @@
         setStatus(`🏆 Забег пройден! Все 10 раундов. Итог: ${runScore} очков.`, 'win');
         showRunResult(true);
       } else {
-        S.clearRun(); // shop state is saved after purchase / next round
         setStatus(`🏆 Раунд ${runRound + 1} пройден! Банк: ${runBank}. Откройте магазин.`, 'win');
         openShop();
+        saveRunSnapshot('shop');
       }
     } else {
       if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
@@ -629,6 +659,7 @@
 
   function renderCell(i) {
     const c = cells[i], el = c.el;
+    boardVersion++;
     const cls = ['cell'];
     if (c.open) cls.push('open');
     if (c.mine && c.open && !c.defused) cls.push('mine');
@@ -698,14 +729,15 @@
   }
 
   // ---------- Run resume ----------
-  function saveRunSnapshot() {
+  function saveRunSnapshot(phase) {
     S.saveRun({
-      version: 1, runRound, runBank, runScore,
-      runShields, runScanners, runSafe, runExtraLife,
+      version: 1, phase: phase || 'playing', runRound, runBank, runScore,
+      runShields, runScanners, runSafe, runExtraLife, runLifeBoughtThisShop,
       runBaseSeed, seed, diffKey, started,
       elapsed, score, combo, maxCombo,
       openedCount, flagCount, treasuresFound, treasuresTotal, cursor,
       runStats: JSON.parse(JSON.stringify(runStats)),
+      history,
       cells: cells.map(c => ({
         mine: c.mine, open: c.open, flag: c.flag, adj: c.adj,
         scan: c.scan, treasure: c.treasure, defused: c.defused
@@ -723,12 +755,19 @@
     runScanners = s.runScanners == null ? 2 : s.runScanners;
     runSafe = s.runSafe || 0;
     runExtraLife = s.runExtraLife || 0;
+    runLifeBoughtThisShop = !!s.runLifeBoughtThisShop;
     runBaseSeed = s.runBaseSeed || '';
     diffKey = DIFFS[s.diffKey] ? s.diffKey : 'easy';
     runStats = Object.assign({ roundsWon: 0, minesDefused: 0, treasures: 0, safeOpensUsed: 0, scansUsed: 0, maxCombo: 1, time: 0 }, s.runStats || {});
     setSeed(s.seed || `${runBaseSeed}-r${runRound + 1}`);
     closeOverlays();
     syncModeUI();
+    if (s.phase === 'shop') {
+      initRound();
+      openShop(true);
+      setStatus(`▶ Забег восстановлен в магазине после раунда ${runRound + 1}/10.`, 'win');
+      return;
+    }
     initRound(s);
     setStatus(`▶ Забег восстановлен: раунд ${runRound + 1}/10, счёт ${runScore}.`, 'win');
   }
@@ -802,9 +841,8 @@
   function togglePause() { setPaused(!paused); }
 
   // ---------- Shop / result ----------
-  function openShop() {
-    runExtraLife = 0;
-    runLifeBoughtThisShop = false;
+  function openShop(keepLife) {
+    if (!keepLife) { runExtraLife = 0; runLifeBoughtThisShop = false; }
     refreshShop();
     $('shopOverlay').classList.add('show');
   }
@@ -855,6 +893,7 @@
     persistInventoryFromRound();
     updateHud();
     refreshShop();
+    saveRunSnapshot('shop');
     setStatus(bought, 'win');
     A.beep(760, .06, 'sine', .05);
   }
@@ -880,6 +919,49 @@
     $('resultOverlay').classList.add('show');
   }
 
+  function openReview() {
+    if (!reviewData) { setStatus('Разбор доступен после проигрыша.'); return; }
+    const body = $('reviewBody');
+    body.textContent = '';
+    const r = reviewData;
+    const coord = i => `стр. ${Math.floor(i / cfg.w) + 1}, стлб. ${(i % cfg.w) + 1}`;
+    const pct = r.prob == null ? '—' : (r.exact ? '' : '≈') + Math.round(r.prob * 100) + '%';
+    const p = document.createElement('p');
+    p.textContent = `Ход ${r.move}: вы открыли мину (${coord(r.fatalIdx)}). По открытым цифрам вероятность мины в этой клетке была ${pct}.`;
+    body.appendChild(p);
+    const hp = document.createElement('p');
+    hp.textContent = r.hint
+      ? `В тот момент был гарантированный ход: ${r.hint.kind === 'safe' ? 'безопасная клетка' : 'мина'} — ${coord(r.hint.index)}. ${r.hint.reason}.`
+      : 'Гарантированного хода по доступным цифрам не было — нужно было оценивать вероятности или открывать более безопасную клетку.';
+    body.appendChild(hp);
+    if (r.conflicts.length) {
+      const cp = document.createElement('p');
+      cp.textContent = `Флаги противоречили открытым цифрам: ${r.conflicts.length}. Такие клетки подсвечены на схеме.`;
+      body.appendChild(cp);
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'review-board-wrap';
+    const grid = document.createElement('div');
+    grid.className = 'review-board';
+    grid.style.gridTemplateColumns = `repeat(${cfg.w}, 20px)`;
+    r.state.forEach((c, i) => {
+      const el = document.createElement('div');
+      el.className = 'review-cell';
+      if (c.open && !c.mine) el.classList.add('open');
+      if (c.flag) el.classList.add('flag');
+      if (r.hint && r.hint.index === i) el.classList.add(r.hint.kind === 'safe' ? 'hint-safe' : 'hint-mine');
+      if (r.conflicts.includes(i)) el.classList.add('conflict');
+      if (i === r.fatalIdx) el.classList.add('fatal');
+      el.textContent = i === r.fatalIdx ? '💣' :
+        (r.hint && r.hint.index === i ? (r.hint.kind === 'safe' ? '✓' : '!') :
+          (c.flag ? '⚑' : (c.open ? (c.adj || '') : '')));
+      grid.appendChild(el);
+    });
+    wrap.appendChild(grid);
+    body.appendChild(wrap);
+    $('reviewOverlay').classList.add('show');
+  }
+
   function openStats() {
     const s = S.loadStats();
     const rate = (w, g) => g ? Math.round(w / g * 100) + '%' : '—';
@@ -903,6 +985,10 @@
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if ($('statsOverlay').classList.contains('show')) {
       if (e.key === 'Escape' || e.key === 'Enter') $('statsOverlay').classList.remove('show');
+      return;
+    }
+    if ($('reviewOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('reviewOverlay').classList.remove('show');
       return;
     }
     if ($('helpOverlay').classList.contains('show')) {
@@ -1007,6 +1093,9 @@
   $('statsBtn').addEventListener('click', openStats);
   $('statsClose').addEventListener('click', () => $('statsOverlay').classList.remove('show'));
   $('statsOverlay').addEventListener('click', e => { if (e.target === $('statsOverlay')) $('statsOverlay').classList.remove('show'); });
+  $('reviewBtn').addEventListener('click', openReview);
+  $('reviewClose').addEventListener('click', () => $('reviewOverlay').classList.remove('show'));
+  $('reviewOverlay').addEventListener('click', e => { if (e.target === $('reviewOverlay')) $('reviewOverlay').classList.remove('show'); });
   $('dailyBtn').addEventListener('click', startDaily);
   $('resumeBtn').addEventListener('click', restoreRun);
 
@@ -1046,7 +1135,11 @@
     clearTimeout(resizeT);
     resizeT = setTimeout(fitBoardCell, 60);
   });
-  window.addEventListener('beforeunload', () => { if (mode === 'run' && started && !ended) saveRunSnapshot(); });
+  window.addEventListener('beforeunload', () => {
+    if (mode !== 'run') return;
+    if (started && !ended) saveRunSnapshot('playing');
+    else if ($('shopOverlay').classList.contains('show')) saveRunSnapshot('shop');
+  });
 
   function spawnTitleSparks(el) {
     const r = el.getBoundingClientRect();

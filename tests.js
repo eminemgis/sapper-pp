@@ -105,6 +105,31 @@
     eq(probs[3], 0, 'all mines already accounted for');
   });
 
+  test('детерминированный выбор из списка', () => {
+    const list = [1, 2, 3, 4, 5];
+    const a = C.rngFor('choice-test'), b = C.rngFor('choice-test');
+    const x = Array.from({ length: 20 }, () => C.choice(list, a));
+    const y = Array.from({ length: 20 }, () => C.choice(list, b));
+    eq(JSON.stringify(x), JSON.stringify(y));
+  });
+
+  test('разбор партии: показывает упущенный безопасный ход', () => {
+    const board = { mines: new Set([3]), adj: [0, 0, 1, 0] };
+    const review = V.reviewMistake({
+      board, w: 4, h: 1, mines: 1,
+      history: [
+        { k: 'open', i: 0, opened: [0] },
+        { k: 'open', i: 2, opened: [2] },
+        { k: 'open', i: 3, fatal: 3 }
+      ],
+      fatalIdx: 3
+    });
+    ok(review, 'review must exist');
+    eq(review.prob, 1, 'fatal cell was a guaranteed mine');
+    eq(review.move, 3);
+    ok(review.hint && review.hint.kind === 'safe' && review.hint.index === 1, 'safe cell 1 was available');
+  });
+
   test('подсказка: цифра с известными минами → безопасная клетка', () => {
     const cells = [
       { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
