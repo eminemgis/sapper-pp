@@ -74,6 +74,37 @@
     eq(probs[2], 0, 'scanned safe');
   });
 
+  test('нулевая цифра ограничивает соседей (вероятности и подсказки)', () => {
+    const cells = [
+      { open: true,  mine: false, adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const probs = V.calcProbabilities({ cells, w: 3, h: 1, mines: 1, started: true });
+    eq(probs[1], 0, 'neighbor of 0 must be 0%');
+    eq(probs[2], 1, 'last mine must be 100%');
+    const h = V.findGuaranteed({ cells, w: 3, h: 1, started: true, ended: false });
+    ok(h && h.index === 1 && h.kind === 'safe' && h.sourceIdx === 0, 'guaranteed safe from zero');
+    const r = V.explain({ cells, w: 3, h: 1, i: 1 });
+    ok(r && r.kind === 'safe' && r.sourceIdx === 0, 'explanation from zero');
+    cells[1].flag = true;
+    const bad = V.findConflicts({ cells, w: 3, h: 1, started: true, ended: false });
+    ok(bad.has(0) && bad.has(1), 'flag next to 0 must be a conflict');
+  });
+
+  test('общее число мин учитывается для клеток вне ограничений', () => {
+    const cells = [
+      { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const probs = V.calcProbabilities({ cells, w: 4, h: 1, mines: 1, started: true });
+    eq(probs[1], 1);
+    eq(probs[2], 0, 'all mines already accounted for');
+    eq(probs[3], 0, 'all mines already accounted for');
+  });
+
   test('подсказка: цифра с известными минами → безопасная клетка', () => {
     const cells = [
       { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
@@ -93,6 +124,19 @@
     ];
     const h = V.findGuaranteed({ cells, w: 3, h: 1, started: true, ended: false });
     ok(h && h.kind === 'mine', 'expected mine hint');
+  });
+
+  test('подсказка не показывает уже отмеченные флагом клетки', () => {
+    const cells = [
+      { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: 'mine' },
+      { open: false, mine: false, adj: 0, flag: true,  defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const h = V.findGuaranteed({ cells, w: 2, h: 2, started: true, ended: false });
+    ok(h && h.index === 3 && h.kind === 'safe', 'must point at unflagged safe cell 3, not flagged cell 2');
+    cells[3].flag = true;
+    eq(V.findGuaranteed({ cells, w: 2, h: 2, started: true, ended: false }), null, 'all candidate cells flagged: no actionable hint');
   });
 
   test('объяснение «почему» находит цифру-источник', () => {
