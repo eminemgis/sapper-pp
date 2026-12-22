@@ -38,6 +38,8 @@
     p.reduceMotion = get('reduce-motion', '0') === '1';
     p.colorBlind = get('color-blind', '0') === '1';
     p.sideCollapsed = get('side-collapsed', '0') === '1';
+    const theme = get('theme', 'default');
+    p.theme = C.THEMES[theme] ? theme : 'default';
     return p;
   }
   function savePrefs() {
@@ -54,6 +56,7 @@
     set('reduce-motion', p.reduceMotion ? '1' : '0');
     set('color-blind', p.colorBlind ? '1' : '0');
     set('side-collapsed', p.sideCollapsed ? '1' : '0');
+    set('theme', p.theme || 'default');
   }
 
   function bestKey(mode, diff) {
@@ -70,7 +73,9 @@
       games: 0, wins: 0, currentStreak: 0, bestStreak: 0,
       classic: { easy: emptyClassic(), mid: emptyClassic(), hard: emptyClassic() },
       run: { games: 0, wins: 0, bestScore: 0, bestRound: 0 },
-      daily: { dates: {}, streak: 0, bestStreak: 0, lastDate: '' }
+      daily: { dates: {}, streak: 0, bestStreak: 0, lastDate: '' },
+      meta: { treasures: 0, scans: 0, safeOpens: 0, minesDefused: 0, perfectWins: 0, noScannerWins: 0, maxCombo: 1 },
+      achievements: {}
     };
   }
   function loadStats() {
@@ -100,11 +105,41 @@
       bestStreak: Number(s.daily && s.daily.bestStreak) || 0,
       lastDate: (s.daily && s.daily.lastDate) || ''
     };
+    const m = s.meta || {};
+    base.meta = {
+      treasures: Number(m.treasures) || 0,
+      scans: Number(m.scans) || 0,
+      safeOpens: Number(m.safeOpens) || 0,
+      minesDefused: Number(m.minesDefused) || 0,
+      perfectWins: Number(m.perfectWins) || 0,
+      noScannerWins: Number(m.noScannerWins) || 0,
+      maxCombo: Math.max(1, Number(m.maxCombo) || 1)
+    };
+    base.achievements = (s.achievements && typeof s.achievements === 'object') ? s.achievements : {};
     return base;
   }
   function saveStats(s) { setJSON('stats', s); }
 
-  // rec: { won, mode: 'classic'|'run'|'daily', diff, score, time, round }
+  function evaluateAchievements(stats) {
+    if (!stats.achievements || typeof stats.achievements !== 'object') stats.achievements = {};
+    const newly = [];
+    C.ACHIEVEMENTS.forEach(a => {
+      if (stats.achievements[a.id]) return;
+      if (a.value(stats) >= a.goal) {
+        stats.achievements[a.id] = Date.now();
+        newly.push(a);
+      }
+    });
+    return newly;
+  }
+  function isThemeUnlocked(themeId, stats) {
+    const theme = C.THEMES[themeId];
+    if (!theme) return false;
+    if (!theme.unlock) return true;
+    return !!(stats && stats.achievements && stats.achievements[theme.unlock]);
+  }
+
+  // rec: { won, mode: 'classic'|'run'|'daily', diff, score, time, round, treasures, scansUsed, safeOpensUsed, minesDefused, maxCombo, perfect }
   function recordGame(stats, rec) {
     stats.games++;
     if (rec.won) {
@@ -114,6 +149,13 @@
     } else {
       stats.currentStreak = 0;
     }
+    stats.meta.treasures += Number(rec.treasures) || 0;
+    stats.meta.scans += Number(rec.scansUsed) || 0;
+    stats.meta.safeOpens += Number(rec.safeOpensUsed) || 0;
+    stats.meta.minesDefused += Number(rec.minesDefused) || 0;
+    stats.meta.maxCombo = Math.max(stats.meta.maxCombo, Number(rec.maxCombo) || 1);
+    if (rec.won && rec.perfect) stats.meta.perfectWins++;
+    if (rec.won && (Number(rec.scansUsed) || 0) === 0) stats.meta.noScannerWins++;
     if (rec.mode === 'daily') {
       // Daily challenge has its own day table; don't inflate classic stats.
       return stats;
@@ -219,7 +261,7 @@
     get, set, getJSON, setJSON,
     loadPrefs, savePrefs,
     getBest, setBest, getRunBest, setRunBest,
-    emptyStats, loadStats, saveStats, recordGame,
+    emptyStats, loadStats, saveStats, recordGame, evaluateAchievements, isThemeUnlocked,
     updateDailyState, submitDaily, getDailyRecord,
     addRecentGame, getRecentGames,
     saveRun, loadRun, clearRun

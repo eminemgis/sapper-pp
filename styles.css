@@ -1,5 +1,6 @@
 :root {
     --bg: #0d1117;
+    --bg-glow: #1b2735;
     --panel: #161b22;
     --line: #2a313c;
     --text: #e6edf3;
@@ -15,7 +16,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(1200px 600px at 50% -10%, #1b2735 0%, var(--bg) 60%);
+    background: radial-gradient(1200px 600px at 50% -10%, var(--bg-glow) 0%, var(--bg) 60%);
     color: var(--text);
     font: 14px/1.45 "Segoe UI", Roboto, Arial, sans-serif;
     user-select: none;
@@ -220,6 +221,21 @@
   .recent-game span { color:var(--muted); font-size:12px; }
   .recent-game small { color:var(--accent); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .recent-game button { flex:0 0 auto; }
+  .achievement-progress { height:8px; border-radius:999px; background:#0d1117; border:1px solid var(--line); overflow:hidden; margin:6px 0 12px; }
+  .achievement-progress > div { height:100%; background:linear-gradient(90deg, var(--accent), var(--green)); }
+  .achievement-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-bottom:18px; }
+  .achievement-card { display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid var(--line); border-radius:9px; background:#0d1117; opacity:.72; }
+  .achievement-card.unlocked { opacity:1; border-color:#2ea043; background:#12251a; }
+  .achievement-icon { font-size:22px; line-height:1; }
+  .achievement-card b { color:var(--text); font-size:13px; }
+  .achievement-card p { margin:2px 0 4px; color:var(--muted); font-size:11px; line-height:1.35; }
+  .achievement-card small { color:var(--accent); font-size:11px; }
+  .theme-grid { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .theme-btn { min-width:130px; }
+  .theme-btn.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .achievement-toasts { position:fixed; right:20px; bottom:20px; z-index:80; display:flex; flex-direction:column; gap:8px; max-width:min(380px, calc(100vw - 40px)); }
+  .achievement-toast { padding:12px 14px; border:1px solid var(--gold); border-radius:10px; background:#221d10; color:var(--text); box-shadow:0 10px 30px rgba(0,0,0,.35); font-size:13px; line-height:1.4; animation:toastIn .25s ease-out; }
+  @keyframes toastIn { from { transform:translateY(10px); opacity:0; } to { transform:translateY(0); opacity:1; } }
   @media (max-width: 980px) { .game-wrap { grid-template-columns: 1fr; } .side { order: -1; } }
   @media (max-width: 640px) { .hud { grid-template-columns: repeat(2, 1fr); } .stat .value { font-size: 18px; } }
 

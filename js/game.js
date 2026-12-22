@@ -5,7 +5,7 @@
 
   const Sapper = window.Sapper;
   const C = Sapper.core, S = Sapper.store, V = Sapper.solver, A = Sapper.audio;
-  const { DIFFS, RUN_ROUNDS, COMBO_MS, SHOP } = C;
+  const { DIFFS, RUN_ROUNDS, COMBO_MS, SHOP, ACHIEVEMENTS, THEMES } = C;
   const $ = id => document.getElementById(id);
   const boardEl = $('board');
   const p = Sapper.prefs;
@@ -363,6 +363,21 @@
     bad.forEach(i => { if (cells[i]) cells[i].el.classList.add('conflict'); });
   }
 
+  function applyTheme() {
+    const stats = S.loadStats();
+    if (!S.isThemeUnlocked(p.theme, stats)) {
+      p.theme = 'default';
+      S.savePrefs();
+    }
+    const theme = THEMES[p.theme] || THEMES.default;
+    const keys = new Set();
+    Object.values(THEMES).forEach(t => Object.keys(t.vars).forEach(k => keys.add(k)));
+    keys.forEach(k => {
+      if (theme.vars[k]) document.documentElement.style.setProperty(k, theme.vars[k]);
+      else document.documentElement.style.removeProperty(k);
+    });
+  }
+
   function applyAccessibility() {
     document.body.classList.toggle('reduce-motion', p.reduceMotion);
     document.body.classList.toggle('color-blind', p.colorBlind);
@@ -371,6 +386,7 @@
     $('reduceMotion').checked = p.reduceMotion;
     $('colorBlind').checked = p.colorBlind;
     $('hintToggle').checked = hintMode;
+    applyTheme();
     fitBoardCell();
   }
 
@@ -519,6 +535,26 @@
     setTimeout(() => el.classList.remove('pop'), 180);
   }
 
+  function showAchievementToast(list) {
+    let box = $('achievementToasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'achievementToasts';
+      box.className = 'achievement-toasts';
+      document.body.appendChild(box);
+    }
+    list.forEach((a, idx) => {
+      setTimeout(() => {
+        const theme = Object.values(THEMES).find(t => t.unlock === a.id);
+        const el = document.createElement('div');
+        el.className = 'achievement-toast';
+        el.textContent = `${a.icon} ${a.name} — ${a.desc}${theme ? ` Открыта тема «${theme.name}».` : ''}`;
+        box.appendChild(el);
+        setTimeout(() => el.remove(), 4500);
+      }, idx * 300);
+    });
+  }
+
   function setScanArmed(v) {
     scanArmed = !!v;
     $('scanBtn').classList.toggle('armed', scanArmed);
@@ -567,16 +603,24 @@
   function recordFinish(won) {
     const stats = S.loadStats();
     const wrongFlags = cells.filter(c => c.flag && !c.mine && !c.open).length;
+    const scansUsed = mode === 'run' ? runStats.scansUsed : Math.max(0, 3 - scanners);
     const rec = {
       won, mode: isDaily ? 'daily' : mode, diff: diffKey,
       score: mode === 'run' && !isDaily ? runScore : score,
       time: elapsed, round: runRound + 1,
-      perfect: won && scanners === 3 && wrongFlags === 0
+      treasures: mode === 'run' ? runStats.treasures : treasuresFound,
+      scansUsed,
+      safeOpensUsed: mode === 'run' ? runStats.safeOpensUsed : 0,
+      minesDefused: mode === 'run' ? runStats.minesDefused : 0,
+      maxCombo: mode === 'run' ? runStats.maxCombo : maxCombo,
+      perfect: won && mode !== 'run' && scansUsed === 0 && wrongFlags === 0
     };
     if (isDaily) rec.dateKey = dailyDate;
     if (isDaily) S.submitDaily(stats, rec);
     else S.recordGame(stats, rec);
+    const newly = S.evaluateAchievements(stats);
     S.saveStats(stats);
+    if (newly.length) showAchievementToast(newly);
     S.addRecentGame({
       seed: mode === 'run' ? runBaseSeed : seed,
       mode: rec.mode, diff: diffKey, daily: isDaily, dateKey: rec.dateKey || '',
@@ -1108,6 +1152,53 @@
       body.appendChild(title);
       body.appendChild(list);
     }
+
+    const unlocked = s.achievements || {};
+    const done = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
+    const achTitle = document.createElement('h3');
+    achTitle.textContent = `Достижения: ${done}/${ACHIEVEMENTS.length}`;
+    const achBar = document.createElement('div');
+    achBar.className = 'achievement-progress';
+    const achFill = document.createElement('div');
+    achFill.style.width = (ACHIEVEMENTS.length ? Math.round(done / ACHIEVEMENTS.length * 100) : 0) + '%';
+    achBar.appendChild(achFill);
+    const achGrid = document.createElement('div');
+    achGrid.className = 'achievement-grid';
+    ACHIEVEMENTS.forEach(a => {
+      const isUnlocked = !!unlocked[a.id];
+      const current = Math.min(a.goal, Math.max(0, Number(a.value(s)) || 0));
+      const card = document.createElement('div');
+      card.className = 'achievement-card' + (isUnlocked ? ' unlocked' : '');
+      card.innerHTML = `<span class="achievement-icon">${a.icon}</span><div><b>${a.name}</b><p>${a.desc}</p><small>${isUnlocked ? 'Получено' : current + ' / ' + a.goal}</small></div>`;
+      achGrid.appendChild(card);
+    });
+    body.appendChild(achTitle);
+    body.appendChild(achBar);
+    body.appendChild(achGrid);
+
+    const themeTitle = document.createElement('h3');
+    themeTitle.textContent = 'Оформление поля';
+    const themeGrid = document.createElement('div');
+    themeGrid.className = 'theme-grid';
+    Object.entries(THEMES).forEach(([id, theme]) => {
+      const isUnlocked = S.isThemeUnlocked(id, s);
+      const btn = document.createElement('button');
+      btn.className = 'theme-btn' + (p.theme === id ? ' on' : '');
+      btn.disabled = !isUnlocked;
+      const lockAchievement = ACHIEVEMENTS.find(a => a.id === theme.unlock);
+      btn.textContent = (p.theme === id ? '✓ ' : '') + theme.name + (isUnlocked ? '' : ' 🔒');
+      btn.title = isUnlocked ? 'Применить тему' : ('Откроется за достижение «' + (lockAchievement ? lockAchievement.name : theme.unlock) + '»');
+      if (theme.vars['--accent']) btn.style.borderColor = theme.vars['--accent'];
+      btn.addEventListener('click', () => {
+        p.theme = id;
+        S.savePrefs();
+        applyTheme();
+        openStats();
+      });
+      themeGrid.appendChild(btn);
+    });
+    body.appendChild(themeTitle);
+    body.appendChild(themeGrid);
     $('statsOverlay').classList.add('show');
   }
 

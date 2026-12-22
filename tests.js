@@ -263,6 +263,27 @@
     localStorage.removeItem('sapper-plus-recent-games');
   });
 
+  test('статистика: мета-прогресс для достижений', () => {
+    const st = S.emptyStats();
+    S.recordGame(st, { won: true, mode: 'classic', diff: 'easy', score: 100, time: 30, treasures: 3, scansUsed: 0, safeOpensUsed: 1, minesDefused: 2, maxCombo: 8, perfect: true });
+    eq(st.meta.treasures, 3);
+    eq(st.meta.perfectWins, 1);
+    eq(st.meta.noScannerWins, 1);
+    eq(st.meta.maxCombo, 8);
+  });
+
+  test('достижения: открываются один раз и открывают темы', () => {
+    const st = S.emptyStats();
+    st.wins = 1;
+    st.meta.maxCombo = 8;
+    const first = S.evaluateAchievements(st);
+    ok(first.some(a => a.id === 'first_win'));
+    ok(first.some(a => a.id === 'combo_8'));
+    eq(S.evaluateAchievements(st).length, 0);
+    eq(S.isThemeUnlocked('emerald', st), true);
+    eq(S.isThemeUnlocked('gold', st), false);
+  });
+
   test('сохранение забега: запись и восстановление', () => {
     const backup = S.getJSON('run-snapshot', null);
     try {

@@ -32,6 +32,32 @@
     life:   { price: 700, name: 'Второй шанс', max: 1 }
   };
 
+  const ACHIEVEMENTS = [
+    { id: 'first_win', icon: '🏆', name: 'Первая победа', desc: 'Победите в любой игре.', goal: 1, value: s => s.wins },
+    { id: 'daily_win', icon: '📅', name: 'День решён', desc: 'Победите в ежедневном челлендже.', goal: 1, value: s => Object.values(s.daily.dates).reduce((n, d) => n + (d.wins || 0), 0) },
+    { id: 'streak_3', icon: '🔥', name: 'Серия из трёх', desc: 'Выиграйте 3 игры подряд.', goal: 3, value: s => s.bestStreak },
+    { id: 'streak_7', icon: '⚡', name: 'Неделя побед', desc: 'Выиграйте 7 игр подряд.', goal: 7, value: s => s.bestStreak },
+    { id: 'combo_8', icon: '💥', name: 'Комбо ×8', desc: 'Достигните максимального комбо.', goal: 8, value: s => s.meta.maxCombo },
+    { id: 'treasures_10', icon: '⭐', name: 'Кладоискатель', desc: 'Соберите 10 сокровищ.', goal: 10, value: s => s.meta.treasures },
+    { id: 'treasures_50', icon: '👑', name: 'Сокровищник', desc: 'Соберите 50 сокровищ.', goal: 50, value: s => s.meta.treasures },
+    { id: 'perfect_1', icon: '💎', name: 'Без замечаний', desc: 'Победите без сканера и неверных флагов.', goal: 1, value: s => s.meta.perfectWins },
+    { id: 'perfect_5', icon: '🌟', name: 'Перфекционист', desc: 'Совершите 5 идеальных побед.', goal: 5, value: s => s.meta.perfectWins },
+    { id: 'no_scan_5', icon: '🧠', name: 'Чистая логика', desc: 'Выиграйте 5 игр без сканера.', goal: 5, value: s => s.meta.noScannerWins },
+    { id: 'run_win', icon: '🏁', name: 'Все 10 раундов', desc: 'Пройдите забег до конца.', goal: 1, value: s => s.run.wins },
+    { id: 'run_round_5', icon: '🚀', name: 'До пятого', desc: 'Дойдите до 5-го раунда забега.', goal: 5, value: s => s.run.bestRound },
+    { id: 'games_50', icon: '🎖', name: 'Ветеран', desc: 'Завершите 50 игр.', goal: 50, value: s => s.games },
+    { id: 'daily_streak_7', icon: '📆', name: 'Неделя дней', desc: 'Победите в ежедневном челлендже 7 дней подряд.', goal: 7, value: s => s.daily.bestStreak },
+    { id: 'defuse_10', icon: '🛡', name: 'Щитоносец', desc: 'Обезвредьте 10 мин щитом.', goal: 10, value: s => s.meta.minesDefused }
+  ];
+
+  const THEMES = {
+    default: { name: 'Классическая', unlock: null, vars: {} },
+    emerald: { name: 'Изумрудная', unlock: 'first_win', vars: { '--bg': '#0b1712', '--bg-glow': '#16352a', '--panel': '#122019', '--line': '#2b4035', '--accent': '#56d4dd', '--green': '#3fb950' } },
+    sunset: { name: 'Закатная', unlock: 'streak_3', vars: { '--bg': '#1b1014', '--bg-glow': '#4a2230', '--panel': '#24161c', '--line': '#49303a', '--accent': '#ffa657', '--gold': '#ffd866' } },
+    violet: { name: 'Аметистовая', unlock: 'treasures_10', vars: { '--bg': '#12101f', '--bg-glow': '#2b2350', '--panel': '#1b1730', '--line': '#3a3159', '--accent': '#d2a8ff', '--green': '#7ee787' } },
+    gold: { name: 'Золотая', unlock: 'perfect_5', vars: { '--bg': '#191509', '--bg-glow': '#403315', '--panel': '#221d10', '--line': '#4a3f22', '--accent': '#ffd866', '--gold': '#ffd866', '--green': '#a5d6ff' } }
+  };
+
   function xmur3(str) {
     let h = 1779033703 ^ str.length;
     for (let i = 0; i < str.length; i++) {
@@ -174,7 +200,7 @@
   }
 
   Sapper.core = {
-    DIFFS, RUN_ROUNDS, COMBO_MS, SHOP,
+    DIFFS, RUN_ROUNDS, COMBO_MS, SHOP, ACHIEVEMENTS, THEMES,
     xmur3, mulberry32, rngFor, makeSeed, setSeed, getSeed, rand,
     shuffle, shuffleWith, choice, neighbors, trainingArea, adjFor, generateBoard,
     fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity
@@ -186,6 +212,6 @@
     soundOn: true, sfxVolume: 0.6,
     trainMode: false, hintMode: false,
     boardScale: 1, reduceMotion: false, colorBlind: false,
-    sideCollapsed: false
+    sideCollapsed: false, theme: 'default'
   };
 })();
