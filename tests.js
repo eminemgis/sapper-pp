@@ -243,6 +243,26 @@
     eq(d.bestStreak, 2);
   });
 
+  test('ежедневные медали: золото за идеальную победу', () => {
+    let st = { dates: {}, streak: 0, bestStreak: 0, lastDate: '' };
+    st = S.updateDailyState(st, '2026-01-01', true, 100, 60, false);
+    eq(st.dates['2026-01-01'].medal, 'silver');
+    st = S.updateDailyState(st, '2026-01-01', true, 200, 50, true);
+    eq(st.dates['2026-01-01'].medal, 'gold');
+    eq(st.dates['2026-01-01'].perfect, true);
+    eq(st.dates['2026-01-01'].bestTime, 50);
+  });
+
+  test('история партий: последние 10, новые сверху', () => {
+    localStorage.removeItem('sapper-plus-recent-games');
+    for (let i = 0; i < 12; i++) S.addRecentGame({ seed: 's' + i, mode: 'classic', diff: 'easy', won: i % 2 === 0, score: i, time: i });
+    const list = S.getRecentGames();
+    eq(list.length, 10);
+    eq(list[0].seed, 's11');
+    eq(list[9].seed, 's2');
+    localStorage.removeItem('sapper-plus-recent-games');
+  });
+
   test('сохранение забега: запись и восстановление', () => {
     const backup = S.getJSON('run-snapshot', null);
     try {

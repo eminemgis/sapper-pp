@@ -37,6 +37,7 @@
   let conflictSet = new Set();
   let hintTooltipTimer = null, explainSourceIdx = -1;
   let history = [], reviewData = null;
+  let lastResult = null;
   let boardVersion = 0, lastTrainKey = '';
 
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
@@ -115,6 +116,7 @@
     conflictSet = new Set();
     history = restore && Array.isArray(restore.history) ? restore.history : [];
     reviewData = null;
+    lastResult = null;
     $('reviewBtn').style.display = 'none';
     lastTrainKey = '';
     setScanArmed(false);
@@ -564,14 +566,26 @@
 
   function recordFinish(won) {
     const stats = S.loadStats();
+    const wrongFlags = cells.filter(c => c.flag && !c.mine && !c.open).length;
     const rec = {
       won, mode: isDaily ? 'daily' : mode, diff: diffKey,
       score: mode === 'run' && !isDaily ? runScore : score,
-      time: elapsed, round: runRound + 1
+      time: elapsed, round: runRound + 1,
+      perfect: won && scanners === 3 && wrongFlags === 0
     };
+    if (isDaily) rec.dateKey = dailyDate;
     if (isDaily) S.submitDaily(stats, rec);
     else S.recordGame(stats, rec);
     S.saveStats(stats);
+    S.addRecentGame({
+      seed: mode === 'run' ? runBaseSeed : seed,
+      mode: rec.mode, diff: diffKey, daily: isDaily, dateKey: rec.dateKey || '',
+      won, score: rec.score, time: rec.time, round: rec.round
+    });
+    lastResult = {
+      won, score: rec.score, time: rec.time, mode: rec.mode, diff: diffKey,
+      dateKey: rec.dateKey || '', seed: mode === 'run' ? runBaseSeed : seed, round: rec.round
+    };
   }
 
   function lose(idx) {
@@ -810,6 +824,58 @@
     $('seedInput').select();
     setStatus('Скопируйте вручную (Ctrl+C): ' + text);
   }
+  async function downloadResultCard() {
+    let rec = lastResult;
+    if (!rec && isDaily) {
+      const d = S.getDailyRecord(dailyDate);
+      rec = { won: d.wins > 0, score: d.bestScore || 0, time: d.bestTime || 0, dateKey: dailyDate, seed };
+    }
+    if (!rec) { setStatus('Сначала завершите партию, чтобы создать карточку.'); return; }
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080; canvas.height = 1080;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 1080, 1080);
+    grad.addColorStop(0, '#1b2735'); grad.addColorStop(1, '#0d1117');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 1080, 1080);
+    ctx.strokeStyle = '#2a313c'; ctx.lineWidth = 2;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      ctx.strokeRect(60 + x * 120, 60 + y * 120, 100, 100);
+    }
+    ctx.fillStyle = 'rgba(13,17,23,.88)'; ctx.fillRect(60, 250, 960, 580);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e6edf3'; ctx.font = '700 76px "Segoe UI", Arial';
+    ctx.fillText('Сапёр+', 540, 370);
+    ctx.fillStyle = rec.won ? '#7ee787' : '#ffa198';
+    ctx.font = '700 54px "Segoe UI", Arial';
+    ctx.fillText(rec.won ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ', 540, 470);
+    ctx.fillStyle = '#e6edf3'; ctx.font = '700 64px "Segoe UI", Arial';
+    ctx.fillText(String(rec.score) + ' очков', 540, 580);
+    ctx.fillStyle = '#8b949e'; ctx.font = '32px "Segoe UI", Arial';
+    const label = rec.dateKey ? `Ежедневный челлендж ${rec.dateKey}` :
+      (rec.mode === 'run' ? `Забег · раунд ${rec.round || 1}` : 'Классика');
+    ctx.fillText(label, 540, 650);
+    ctx.fillText('Время: ' + C.fmtTime(rec.time), 540, 705);
+    ctx.fillStyle = '#58a6ff'; ctx.font = '26px "Segoe UI", Arial';
+    ctx.fillText('Сид: ' + (rec.seed || seed), 540, 770);
+    canvas.toBlob(async blob => {
+      if (!blob) return;
+      try {
+        if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          setStatus('Карточка результата скопирована в буфер обмена.', 'win');
+          return;
+        }
+      } catch (_) {}
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sapper-plus-' + (rec.dateKey || C.dateKey()) + '.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus('Карточка результата сохранена в PNG.', 'win');
+    }, 'image/png');
+  }
+
   function startWithSeed(s) {
     const v = String(s || '').trim();
     if (!v) { setStatus('Введите сид или оставьте пустым для случайного.'); return; }
@@ -818,6 +884,24 @@
     else startClassic(diffKey, true);
     $('seedInput').value = v;
     setStatus('Поле по сиду «' + v + '» готово. Удачи!', 'win');
+  }
+  function replayRecord(rec) {
+    if (!rec || !rec.seed) return;
+    $('statsOverlay').classList.remove('show');
+    $('reviewOverlay').classList.remove('show');
+    setSeed(rec.seed);
+    if (rec.daily) startClassic(rec.diff || diffKey, true, true);
+    else if (rec.mode === 'run') startRun(true, true);
+    else startClassic(rec.diff || diffKey, true);
+    $('seedInput').value = rec.seed;
+    setStatus('Повтор партии по сиду «' + rec.seed + '».', 'win');
+  }
+  function replayCurrentSeed() {
+    $('reviewOverlay').classList.remove('show');
+    if (isDaily) startClassic(diffKey, true, true);
+    else if (mode === 'run') { setSeed(runBaseSeed); startRun(true, true); }
+    else startClassic(diffKey, true);
+    setStatus('Реванш на том же сиде. Теперь вы знаете, где ошибка.', 'win');
   }
   function setPaused(v) {
     if (mode !== 'run' || !started || ended) return;
@@ -967,7 +1051,8 @@
     const rate = (w, g) => g ? Math.round(w / g * 100) + '%' : '—';
     const row = (name, v) => `<tr><td>${name}</td><td>${v.games}</td><td>${v.wins}</td><td>${rate(v.wins, v.games)}</td><td>${v.bestScore}</td>${v.bestTime !== undefined ? `<td>${C.fmtTime(v.bestTime)}</td>` : '<td>—</td>'}</tr>`;
     const dailyRec = s.daily.dates[C.dateKey()] || { games: 0, wins: 0, bestScore: 0 };
-    $('statsBody').innerHTML = `
+    const body = $('statsBody');
+    body.innerHTML = `
       <p>Всего игр: <b>${s.games}</b> · побед: <b>${s.wins}</b> · текущая серия: <b>${s.currentStreak}</b> · лучшая серия: <b>${s.bestStreak}</b></p>
       <table class="stats-table"><thead><tr><th>Режим</th><th>Игр</th><th>Побед</th><th>Винрейт</th><th>Рекорд</th><th>Лучшее время</th></tr></thead><tbody>
         ${row('Лёгкий', s.classic.easy)}
@@ -977,6 +1062,52 @@
         ${row('Сегодня', dailyRec)}
       </tbody></table>
       <p>Ежедневная серия: <b>${s.daily.streak}</b> (лучшая ${s.daily.bestStreak}) · рекорд дня: <b>${dailyRec.bestScore}</b></p>`;
+
+    const calTitle = document.createElement('h3');
+    calTitle.textContent = 'Ежедневный челлендж — последние 14 дней';
+    const cal = document.createElement('div');
+    cal.className = 'daily-calendar';
+    const today = new Date();
+    for (let off = 13; off >= 0; off--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - off);
+      const key = C.dateKey(d);
+      const rec = s.daily.dates[key];
+      const el = document.createElement('div');
+      el.className = 'daily-day' + (off === 0 ? ' today' : '') + (rec ? (rec.wins ? ' won' : ' lost') : '') + (rec && rec.medal ? ' ' + rec.medal : '');
+      const mark = rec ? (rec.medal === 'gold' ? '🥇' : rec.medal === 'silver' ? '🥈' : rec.wins ? '✓' : '✖') : '·';
+      el.innerHTML = `<b>${d.getDate()}</b><span>${mark}</span><small>${rec ? rec.bestScore : ''}</small>`;
+      el.title = key + (rec ? ` · игр: ${rec.games} · побед: ${rec.wins} · рекорд: ${rec.bestScore}` : ' · нет игр');
+      cal.appendChild(el);
+    }
+    body.appendChild(calTitle);
+    body.appendChild(cal);
+
+    const recent = S.getRecentGames();
+    if (recent.length) {
+      const title = document.createElement('h3');
+      title.textContent = 'Последние партии';
+      const list = document.createElement('div');
+      list.className = 'recent-list';
+      recent.forEach(rec => {
+        const item = document.createElement('div');
+        item.className = 'recent-game';
+        const info = document.createElement('div');
+        const label = rec.daily ? `День ${rec.dateKey}` :
+          (rec.mode === 'run' ? `Забег · раунд ${rec.round || 1}` : `Классика · ${DIFFS[rec.diff] ? DIFFS[rec.diff].name : rec.diff}`);
+        const title = document.createElement('b'); title.textContent = label;
+        const result = document.createElement('span'); result.textContent = `${rec.won ? 'Победа' : 'Поражение'} · ${rec.score} очков · ${C.fmtTime(rec.time)}`;
+        const seedEl = document.createElement('small'); seedEl.textContent = rec.seed;
+        info.appendChild(title); info.appendChild(result); info.appendChild(seedEl);
+        const btn = document.createElement('button');
+        btn.textContent = '↻ Повторить';
+        btn.addEventListener('click', () => replayRecord(rec));
+        item.appendChild(info);
+        item.appendChild(btn);
+        list.appendChild(item);
+      });
+      body.appendChild(title);
+      body.appendChild(list);
+    }
     $('statsOverlay').classList.add('show');
   }
 
@@ -1092,8 +1223,10 @@
   $('helpOverlay').addEventListener('click', e => { if (e.target === $('helpOverlay')) $('helpOverlay').classList.remove('show'); });
   $('statsBtn').addEventListener('click', openStats);
   $('statsClose').addEventListener('click', () => $('statsOverlay').classList.remove('show'));
+  $('shareCardBtn').addEventListener('click', downloadResultCard);
   $('statsOverlay').addEventListener('click', e => { if (e.target === $('statsOverlay')) $('statsOverlay').classList.remove('show'); });
   $('reviewBtn').addEventListener('click', openReview);
+  $('reviewReplay').addEventListener('click', replayCurrentSeed);
   $('reviewClose').addEventListener('click', () => $('reviewOverlay').classList.remove('show'));
   $('reviewOverlay').addEventListener('click', e => { if (e.target === $('reviewOverlay')) $('reviewOverlay').classList.remove('show'); });
   $('dailyBtn').addEventListener('click', startDaily);
@@ -1115,6 +1248,7 @@
   $('buyLife').addEventListener('click', () => buyItem('life'));
   $('nextRoundBtn').addEventListener('click', nextRoundFromShop);
   $('resultClose').addEventListener('click', () => $('resultOverlay').classList.remove('show'));
+  $('resultReplay').addEventListener('click', replayCurrentSeed);
   $('resultRestart').addEventListener('click', () => { $('resultOverlay').classList.remove('show'); startRun(true); });
   $('resultOverlay').addEventListener('click', e => { if (e.target === $('resultOverlay')) $('resultOverlay').classList.remove('show'); });
 

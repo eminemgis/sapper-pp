@@ -144,7 +144,7 @@
     return C.dateKey(d);
   }
   // Pure daily streak update — easy to regression-test.
-  function updateDailyState(state, key, won, score) {
+  function updateDailyState(state, key, won, score, time, perfect) {
     const next = {
       dates: Object.assign({}, state.dates || {}),
       streak: Number(state.streak) || 0,
@@ -152,10 +152,16 @@
       lastDate: state.lastDate || ''
     };
     const prev = next.dates[key] || { games: 0, wins: 0, bestScore: 0 };
+    const prevBest = Number(prev.bestTime) || 0;
+    const newTime = Number(time) || 0;
+    const bestTime = won ? (prevBest > 0 ? Math.min(prevBest, newTime) : newTime) : prevBest;
     next.dates[key] = {
       games: prev.games + 1,
       wins: prev.wins + (won ? 1 : 0),
-      bestScore: Math.max(prev.bestScore || 0, Number(score) || 0)
+      bestScore: Math.max(prev.bestScore || 0, Number(score) || 0),
+      bestTime,
+      medal: won ? ((perfect || prev.medal === 'gold') ? 'gold' : 'silver') : (prev.medal || ''),
+      perfect: !!(prev.perfect || (won && perfect))
     };
     if (won) {
       if (next.lastDate === key) { /* same day: keep streak */ }
@@ -171,11 +177,23 @@
   }
   function submitDaily(stats, rec) {
     const key = rec.dateKey || C.dateKey();
-    stats.daily = updateDailyState(stats.daily, key, !!rec.won, rec.score);
+    stats.daily = updateDailyState(stats.daily, key, !!rec.won, rec.score, rec.time, rec.perfect);
     return recordGame(stats, { won: rec.won, mode: 'daily', diff: rec.diff, score: rec.score, time: rec.time, round: 1 });
   }
   function getDailyRecord(key) {
     return (loadStats().daily.dates[key || C.dateKey()]) || { games: 0, wins: 0, bestScore: 0 };
+  }
+
+  function addRecentGame(rec) {
+    const list = getJSON('recent-games', []);
+    const next = [Object.assign({ at: Date.now() }, rec)].concat(Array.isArray(list) ? list : []);
+    while (next.length > 10) next.pop();
+    setJSON('recent-games', next);
+    return next;
+  }
+  function getRecentGames() {
+    const list = getJSON('recent-games', []);
+    return Array.isArray(list) ? list : [];
   }
 
   const RUN_KEY = 'run-snapshot';
@@ -203,6 +221,7 @@
     getBest, setBest, getRunBest, setRunBest,
     emptyStats, loadStats, saveStats, recordGame,
     updateDailyState, submitDaily, getDailyRecord,
+    addRecentGame, getRecentGames,
     saveRun, loadRun, clearRun
   };
 })();
