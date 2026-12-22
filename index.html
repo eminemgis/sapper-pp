@@ -59,12 +59,34 @@
     </div>
     <div id="roundBadge" class="mode-badge" style="display:none">Раунд <b id="roundVal">1/10</b></div>
     <label class="train-ctrl" title="Показывает вероятность мины для неоткрытых клеток и подсвечивает область 3×3 у курсора">
-      <input type="checkbox" id="trainToggle"> Обучение
+      <input type="checkbox" id="trainToggle"> Обучение (T)
     </label>
+    <label class="train-ctrl" title="Подсказки: подсветить гарантированный ход с причиной (доп. к обучению)">
+      <input type="checkbox" id="hintToggle"> Подсказки
+    </label>
+    <div class="tool-group" title="Сид поля: вставьте сид друга и нажмите ✓. Кнопки справа — ссылка на поле и ссылка с результатом.">
+      <input id="seedInput" type="text" spellcheck="false" aria-label="Сид поля" placeholder="Сид">
+      <button id="applySeed" title="Применить сид">✓</button>
+      <button id="copySeedLink" title="Скопировать ссылку на поле">🔗</button>
+      <button id="copySeedResult" title="Скопировать ссылку с сидом и результатом">📋</button>
+    </div>
+    <div class="tool-group" title="Доступность: масштаб поля, меньше анимаций, палитра для дальтоников">
+      <input id="cellScale" type="range" min="70" max="140" value="100" title="Масштаб поля">
+      <span id="cellScaleLabel" class="tool-label">100%</span>
+      <label class="tool-check" title="Меньше анимаций"><input type="checkbox" id="reduceMotion"> 🐢</label>
+      <label class="tool-check" title="Палитра для дальтоников"><input type="checkbox" id="colorBlind"> 🎨</label>
+    </div>
     <div class="spacer"></div>
+    <button id="pauseBtn" title="Пауза (P)" style="display:none">⏸ Пауза</button>
     <button id="scanBtn" title="Сканер (S)">🔍 Сканер: <b id="scanCount">3</b></button>
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
-    <span style="color:var(--muted);font-size:12px">ЛКМ — открыть · ПКМ — флаг</span>
+    <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
+    <button id="shareBtn" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
+    <button id="dailyBtn" title="Ежедневный челлендж: одно поле на всех, свой рекорд дня">📅 День</button>
+    <span id="dailyBadge" class="mode-badge" title="Ваш лучший результат в ежедневном челлендже">Рекорд дня: <b id="dailyBest">0</b></span>
+    <button id="statsBtn" title="Статистика игр (Statistics)">📊 Статистика</button>
+    <button id="resumeBtn" title="Продолжить незавершённый забег" style="display:none">▶ Продолжить забег</button>
+    <span class="toolbar-hint">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
 
   <div class="hud">
@@ -78,6 +100,7 @@
     <div class="stat card" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
     <div class="stat card treasure"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
     <div class="stat card"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
+    <div class="stat card" title="Нажмите, чтобы скопировать сид. Вставьте его в поле «Сид» вверху или отправьте ссылку кнопкой «Поделиться»."><div class="label">Сид ↗</div><div class="value seed-value" id="seedVal">—</div></div>
   </div>
 
   <div class="combo-line card">
@@ -88,20 +111,25 @@
 
   <div class="game-wrap">
     <div class="board-panel card"><div id="board" role="grid" aria-label="Игровое поле"></div></div>
-    <div class="side card">
-      <h2>Как играть</h2>
-      <p><b>ЛКМ</b> — открыть клетку. <b>ПКМ</b> — поставить/снять флаг. Клик по уже открытой цифре с нужным числом флагов рядом открывает соседей.</p>
-      <p><b>🔍 Сканер</b> — расходник. Нажмите кнопку (или <span class="key">S</span>), затем кликните по закрытой клетке: сканер покажет, мина там или безопасно.</p>
-      <p><b>🛡 Щит</b> (забег) — спасает от одной мины. Клетка обезвреживается, игра продолжается.</p>
-      <p><b>❤️ Второй шанс</b> (забег) — покупается в магазине (700, 1 раз за раунд). Если подорвётесь без щита, раунд перезапустится.</p>
-      <p><b>✨ Безопасное открытие</b> (забег) — открывает случайную безопасную клетку (<span class="key">B</span>).</p>
-      <p><b>Комбо</b> — серия быстрых открытий в пределах 1,6 сек повышает множитель очков до ×8.</p>
-      <h2>Забег</h2>
-      <p>10 раундов, сложность растёт. Очки идут в <b>банк</b> (тратить в магазине) и в <b>счёт забега</b> (рекорд). Поражение от мины без щита — конец забега.</p>
-      <h2>Клавиши</h2>
-      <p><span class="key">←↑↓→</span> курсор · <span class="key">Enter</span> открыть<br>
-         <span class="key">F</span> флаг · <span class="key">S</span> сканер · <span class="key">B</span> безопасное открытие<br>
-         <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра</p>
+    <div class="side card" id="sidePanel">
+      <div class="side-head">
+        <h2>Как играть</h2>
+        <button id="sideToggle" title="Свернуть/развернуть панель (I)">▲</button>
+      </div>
+      <div class="side-content">
+        <p><b>ЛКМ</b> — открыть клетку. <b>ПКМ</b> — поставить/снять флаг. Клик по уже открытой цифре с нужным числом флагов рядом открывает соседей.</p>
+        <p><b>🔍 Сканер</b> — расходник. Нажмите кнопку (или <span class="key">S</span>), затем кликните по закрытой клетке: сканер покажет, мина там или безопасно.</p>
+        <p><b>🛡 Щит</b> (забег) — спасает от одной мины. Клетка обезвреживается, игра продолжается.</p>
+        <p><b>❤️ Второй шанс</b> (забег) — покупается в магазине (700, 1 раз за раунд). Если подорвётесь без щита, раунд перезапустится.</p>
+        <p><b>✨ Безопасное открытие</b> (забег) — открывает случайную безопасную клетку (<span class="key">B</span>).</p>
+        <p><b>Комбо</b> — серия быстрых открытий в пределах 1,6 сек повышает множитель очков до ×8.</p>
+        <h2>Забег</h2>
+        <p>10 раундов, сложность растёт. Очки идут в <b>банк</b> (тратить в магазине) и в <b>счёт забега</b> (рекорд). Поражение от мины без щита — конец забега.</p>
+        <h2>Клавиши</h2>
+        <p><span class="key">←↑↓→</span> курсор · <span class="key">Enter</span> открыть<br>
+           <span class="key">F</span> флаг · <span class="key">S</span> сканер · <span class="key">B</span> безопасное открытие<br>
+           <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра</p>
+      </div>
       <div class="status card" id="status">Выберите режим. В забеге очки можно тратить в магазине между раундами.</div>
     </div>
   </div>
@@ -180,7 +208,19 @@
   </div>
 </div>
 
+<div class="overlay" id="statsOverlay">
+  <div class="modal card">
+    <h2>📊 Статистика</h2>
+    <div id="statsBody"></div>
+    <div class="close-row"><button class="primary" id="statsClose">Закрыть</button></div>
+  </div>
+</div>
+
 <audio id="bgMusic" preload="auto"></audio>
-<script src="game.js" defer></script>
+<script src="js/core.js" defer></script>
+<script src="js/storage.js" defer></script>
+<script src="js/solver.js" defer></script>
+<script src="js/audio.js" defer></script>
+<script src="js/game.js" defer></script>
 </body>
 </html>

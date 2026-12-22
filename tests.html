@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Сапёр+ — тесты</title>
+  <style>
+    body { background:#0b0f14; color:#e6edf3; font:14px/1.5 ui-monospace, Consolas, monospace; padding:24px; }
+    h1 { font-size:20px; }
+    .summary { padding:10px 14px; border:1px solid #30363d; border-radius:8px; margin-bottom:14px; }
+    .summary.ok { border-color:#3fb950; color:#7ee787; }
+    .summary.fail { border-color:#f85149; color:#ff7b72; }
+    #list { display:grid; gap:4px; }
+    .t { padding:6px 10px; border-left:3px solid #3fb950; background:#0d1117; }
+    .t.fail { border-left-color:#f85149; color:#ffb3b0; }
+    .t code { color:#8b949e; }
+    p.note { color:#8b949e; }
+  </style>
+</head>
+<body>
+  <h1>Сапёр+ / регрессионные тесты</h1>
+  <p class="note">Проверяют чистые модули: сид и генерацию, решатель обучения, статистику, ежедневный челлендж и сохранение забега. Открыть этот файл в браузере — зависимости не нужны.</p>
+  <div id="summary" class="summary">Выполнение…</div>
+  <div id="list"></div>
+  <script src="js/core.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="tests.js"></script>
+</body>
+</html>

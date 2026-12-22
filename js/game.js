@@ -1,0 +1,1101 @@
+// SaPper+ — game state machine, input and UI wiring.
+// Pure logic lives in js/core.js, js/storage.js, js/solver.js, js/audio.js.
+(() => {
+  'use strict';
+
+  const Sapper = window.Sapper;
+  const C = Sapper.core, S = Sapper.store, V = Sapper.solver, A = Sapper.audio;
+  const { DIFFS, RUN_ROUNDS, COMBO_MS, SHOP } = C;
+  const $ = id => document.getElementById(id);
+  const boardEl = $('board');
+  const p = Sapper.prefs;
+
+  let mode = 'classic';          // 'classic' | 'run'
+  let diffKey = 'easy';
+  let isDaily = false, dailyDate = '';
+  let cfg = { ...DIFFS.easy };
+
+  // run state
+  let runRound = 0, runBank = 0, runScore = 0, runActive = false;
+  let runShields = 0, runScanners = 2, runSafe = 0;
+  let runExtraLife = 0, runLifeBoughtThisShop = false;
+  let runStats = { roundsWon: 0, minesDefused: 0, treasures: 0, safeOpensUsed: 0, scansUsed: 0, maxCombo: 1, time: 0 };
+
+  // board state
+  let cells = [], cursor = -1;
+  let started = false, ended = false;
+  let openedCount = 0, flagCount = 0;
+  let elapsed = 0, ticks = 0, lastTickAt = 0;
+  let score = 0, combo = 0, maxCombo = 1, lastOpenAt = 0;
+  let scanners = 3, shields = 0, safeOpens = 0;
+  let treasuresFound = 0, treasuresTotal = 0;
+  let timerId = null;
+  let trainMode = false, scanArmed = false;
+  let hintMode = false, hintTarget = null;
+  let paused = false, pauseStartedAt = 0;
+  let seed = '', runBaseSeed = '';
+  let conflictSet = new Set();
+  let hintTooltipTimer = null, explainSourceIdx = -1;
+
+  const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
+
+  function setSeed(s) { seed = C.setSeed(s); return seed; }
+
+  function currentRoundCfg() {
+    if (mode !== 'run') return { ...DIFFS[diffKey] };
+    const r = RUN_ROUNDS[runRound];
+    return { name: `Раунд ${runRound + 1}`, w: r.w, h: r.h, mines: r.mines, cell: r.cell };
+  }
+
+  function syncModeUI() {
+    document.querySelectorAll('#modeSeg button').forEach(b => {
+      b.classList.toggle('on', (b.dataset.mode === 'run') === (mode === 'run'));
+    });
+    $('difficulty').style.display = mode === 'classic' ? '' : 'none';
+    $('roundBadge').style.display = mode === 'run' ? '' : 'none';
+    $('shieldStat').style.display = mode === 'run' ? '' : 'none';
+    $('bankStat').style.display = mode === 'run' ? '' : 'none';
+    $('livesStat').style.display = mode === 'run' ? '' : 'none';
+    $('safeBtn').style.display = mode === 'run' ? '' : 'none';
+    $('dailyBtn').classList.toggle('on', isDaily);
+    if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
+    $('resumeBtn').style.display = (mode !== 'run' && S.loadRun()) ? '' : 'none';
+  }
+
+  function resetRunState() {
+    runRound = 0; runBank = 0; runScore = 0; runActive = true;
+    runShields = 0; runScanners = 2; runSafe = 0;
+    runExtraLife = 0; runLifeBoughtThisShop = false;
+    runStats = { roundsWon: 0, minesDefused: 0, treasures: 0, safeOpensUsed: 0, scansUsed: 0, maxCombo: 1, time: 0 };
+  }
+  function applyInventoryToRound() {
+    if (mode === 'run') { scanners = runScanners; shields = runShields; safeOpens = runSafe; }
+    else { scanners = 3; shields = 0; safeOpens = 0; }
+  }
+  function persistInventoryFromRound() {
+    if (mode === 'run') { runScanners = scanners; runShields = shields; runSafe = safeOpens; }
+  }
+
+  function fitBoardCell() {
+    const panel = boardEl.parentElement;
+    if (!panel) return;
+    const style = getComputedStyle(panel);
+    const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const avail = Math.max(240, panel.clientWidth - pad - 4);
+    const gap = 2;
+    const maxByWidth = Math.floor((avail - gap * (cfg.w - 1)) / cfg.w);
+    const size = Math.max(18, Math.min(Math.round(cfg.cell * p.boardScale), maxByWidth));
+    boardEl.style.setProperty('--cell', size + 'px');
+  }
+
+  function initRound(restore) {
+    cfg = currentRoundCfg();
+    clearInterval(timerId); timerId = null;
+    boardEl.innerHTML = '';
+    boardEl.style.gridTemplateColumns = `repeat(${cfg.w}, var(--cell))`;
+    boardEl.style.setProperty('--cell', cfg.cell + 'px');
+    cells = [];
+    started = restore ? !!restore.started : false;
+    ended = false;
+    openedCount = restore ? restore.openedCount || 0 : 0;
+    flagCount = restore ? restore.flagCount || 0 : 0;
+    elapsed = restore ? restore.elapsed || 0 : 0;
+    ticks = 0;
+    score = restore ? restore.score || 0 : 0;
+    combo = restore ? restore.combo || 0 : 0;
+    maxCombo = restore ? restore.maxCombo || 1 : 1;
+    lastOpenAt = 0;
+    treasuresFound = restore ? restore.treasuresFound || 0 : 0;
+    treasuresTotal = restore ? restore.treasuresTotal || 0 : 0;
+    runLifeBoughtThisShop = false;
+    paused = false; pauseStartedAt = 0;
+    clearHint();
+    conflictSet = new Set();
+    setScanArmed(false);
+    applyInventoryToRound();
+
+    for (let i = 0; i < cfg.w * cfg.h; i++) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'cell';
+      el.dataset.i = i;
+      el.setAttribute('role', 'gridcell');
+      el.addEventListener('click', () => onLeft(i));
+      el.addEventListener('contextmenu', e => { e.preventDefault(); onRight(i); });
+      el.addEventListener('mouseenter', () => setCursor(i));
+      boardEl.appendChild(el);
+      const c = { mine: false, open: false, flag: false, adj: 0, scan: '', treasure: false, defused: false, el };
+      if (restore && restore.cells && restore.cells[i]) {
+        Object.assign(c, restore.cells[i]);
+        c.el = el;
+      }
+      cells.push(c);
+    }
+
+    syncModeUI();
+    document.querySelectorAll('#difficulty button').forEach(b => b.classList.toggle('on', b.dataset.diff === diffKey));
+    const label = mode === 'run' ? `Раунд ${runRound + 1}/10` : (isDaily ? `Ежедневный челлендж ${dailyDate}` : cfg.name);
+    setStatus(`${label}: поле ${cfg.w}×${cfg.h}, мин ${cfg.mines}. ${mode === 'run' ? 'Очки идут в банк. Поражение без щита — конец забега.' : 'Первый клик безопасен.'}`);
+    updateHud();
+    setCursor(restore ? (restore.cursor || 0) : Math.floor((cfg.w * cfg.h) / 2));
+    requestAnimationFrame(() => { fitBoardCell(); requestAnimationFrame(fitBoardCell); });
+    if (trainMode) renderTrainingHints();
+    if (started && mode === 'run') startTimer();
+  }
+
+  function applyDailyIdentity(value) {
+    const id = C.dailyIdentity(value);
+    isDaily = true;
+    dailyDate = id.date;
+    diffKey = id.diff;
+    setSeed(id.seed);
+    updateDailyBadge();
+  }
+
+  function startClassic(key, keepSeed, daily) {
+    mode = 'classic';
+    runActive = false;
+    isDaily = !!daily;
+    if (isDaily) applyDailyIdentity(seed);
+    else {
+      if (key) diffKey = key;
+      if (!keepSeed) setSeed(C.makeSeed());
+    }
+    closeOverlays();
+    setScanArmed(false);
+    clearHint();
+    paused = false;
+    syncModeUI();
+    initRound();
+  }
+  function startDaily() { startClassic(diffKey, false, true); }
+
+  function startRun(newRun, keepSeed) {
+    mode = 'run';
+    isDaily = false;
+    if (newRun || !runActive) {
+      resetRunState();
+      runBaseSeed = keepSeed ? seed : C.makeSeed();
+    }
+    setSeed(`${runBaseSeed}-r${runRound + 1}`);
+    closeOverlays();
+    setScanArmed(false);
+    clearHint();
+    paused = false;
+    syncModeUI();
+    initRound();
+    // Only a fresh run replaces the saved resume snapshot.
+    if (newRun) S.clearRun();
+    syncModeUI();
+  }
+
+  function newGame() {
+    scanArmed = false;
+    $('scanBtn').classList.remove('armed');
+    boardEl.classList.remove('scan-armed');
+    if (isDaily) startClassic(diffKey, true, true);
+    else if (mode === 'run') startRun(true);
+    else startClassic(diffKey);
+  }
+
+  function closeOverlays() {
+    $('shopOverlay').classList.remove('show');
+    $('resultOverlay').classList.remove('show');
+  }
+
+  function generate(safeIdx) {
+    const board = C.generateBoard(seed, cfg.w, cfg.h, cfg.mines, safeIdx);
+    board.mines.forEach(i => { cells[i].mine = true; });
+    cells.forEach((c, i) => { c.adj = board.adj[i]; });
+    board.treasures.forEach(i => { cells[i].treasure = true; });
+    treasuresTotal = board.treasures.size;
+  }
+
+  function startTimer() {
+    lastTickAt = Date.now();
+    timerId = setInterval(() => {
+      if (paused) return;
+      lastTickAt = Date.now();
+      ticks++;
+      if (ticks % 10 === 0) {
+        elapsed++;
+        if (mode === 'run') runStats.time++;
+        $('timeVal').textContent = C.fmtTime(elapsed);
+      }
+      const left = 1 - (Date.now() - lastOpenAt) / COMBO_MS;
+      $('comboFill').style.width = (combo > 0 ? Math.max(0, left) * 100 : 0) + '%';
+      if (combo > 0 && left <= 0) { combo = 0; updateHud(); }
+    }, 100);
+  }
+
+  function clearTrainingHints() {
+    for (const c of cells) {
+      c.el.classList.remove('teach-frame', 'prob-cell');
+      const prob = c.el.querySelector('.prob');
+      if (prob) prob.remove();
+      if (!c.open && c.flag) c.el.textContent = '⚑';
+      else if (!c.open && c.scan === 'safe') c.el.textContent = '·';
+      else if (!c.open && c.scan === 'mine') c.el.textContent = '!';
+      else if (!c.open) c.el.textContent = '';
+    }
+  }
+  function renderTrainingHints() {
+    clearTrainingHints();
+    if (!trainMode || ended || cursor < 0) return;
+    const frame = C.trainingArea(cursor, cfg.w, cfg.h);
+    frame.forEach(i => { if (!cells[i].open) cells[i].el.classList.add('teach-frame'); });
+    const probs = V.calcProbabilities({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started });
+    frame.forEach(i => {
+      const c = cells[i];
+      if (c.open || c.flag || c.defused || c.scan) return;
+      const prob = probs[i];
+      if (prob == null) return;
+      let pct = Math.round(prob * 100);
+      if (prob > 0 && pct === 0) pct = 1;
+      if (prob < 1 && pct === 100) pct = 99;
+      const span = document.createElement('span');
+      span.className = 'prob ' + (pct >= 60 ? 'danger' : (pct <= 20 ? 'safe' : 'mid'));
+      span.textContent = pct + '%';
+      c.el.textContent = '';
+      c.el.appendChild(span);
+      c.el.classList.add('prob-cell');
+    });
+  }
+
+  function clearHint() {
+    if (hintTarget) {
+      const c = cells[hintTarget.index];
+      if (c) c.el.classList.remove('hint-safe', 'hint-mine');
+      if (hintTarget.sourceIdx != null && cells[hintTarget.sourceIdx]) cells[hintTarget.sourceIdx].el.classList.remove('reason-src');
+    }
+    hintTarget = null;
+    clearExplanation();
+  }
+  function hideHintTooltip() {
+    const tip = $('hintTooltip');
+    if (tip) tip.remove();
+    if (hintTooltipTimer) { clearTimeout(hintTooltipTimer); hintTooltipTimer = null; }
+  }
+  function clearExplanation() {
+    if (explainSourceIdx >= 0 && cells[explainSourceIdx]) cells[explainSourceIdx].el.classList.remove('reason-src');
+    explainSourceIdx = -1;
+    hideHintTooltip();
+  }
+  function showHintTooltip(i, text) {
+    const el = cells[i] && cells[i].el;
+    if (!el) return;
+    let tip = $('hintTooltip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'hintTooltip';
+      tip.className = 'hint-tooltip';
+      document.body.appendChild(tip);
+    }
+    tip.textContent = text;
+    const r = el.getBoundingClientRect();
+    tip.style.left = (r.left + r.width / 2) + 'px';
+    tip.style.top = (r.top - 6) + 'px';
+    tip.style.transform = 'translate(-50%, -100%)';
+    tip.style.display = 'block';
+    if (hintTooltipTimer) clearTimeout(hintTooltipTimer);
+    hintTooltipTimer = setTimeout(() => { hideHintTooltip(); }, 5000);
+  }
+
+  function setCursor(i) {
+    if (i < 0 || i >= cells.length) return;
+    if (cursor === i) { if (trainMode) renderTrainingHints(); return; }
+    // Tooltip and its source live only until the next cursor move.
+    clearExplanation();
+    if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.remove('cursor');
+    cursor = i;
+    if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.add('cursor');
+    if (trainMode) renderTrainingHints();
+    if (hintMode) explainCell(i);
+  }
+
+  function giveHint() {
+    if (!started || ended || paused) { setStatus('Подсказка доступна только во время игры.'); return; }
+    if (!hintMode) { setStatus('Включите режим «Подсказки» в панели.'); return; }
+    clearHint();
+    const h = V.findGuaranteed({ cells, w: cfg.w, h: cfg.h, started, ended });
+    if (!h) { setStatus('Однозначного хода нет — решайте сами.'); return; }
+    hintTarget = h;
+    cells[h.index].el.classList.add(h.kind === 'safe' ? 'hint-safe' : 'hint-mine');
+    if (h.sourceIdx != null && cells[h.sourceIdx]) cells[h.sourceIdx].el.classList.add('reason-src');
+    showHintTooltip(h.index, (h.kind === 'safe' ? '✓ Безопасно' : '⚠ Мина') + ' — ' + h.reason);
+    setStatus('💡 ' + (h.kind === 'safe' ? 'Безопасная клетка' : 'Мина') + ': ' + h.reason);
+    A.beep(h.kind === 'safe' ? 760 : 300, .08, 'sine', .06);
+  }
+  function explainCell(i) {
+    const r = V.explain({ cells, w: cfg.w, h: cfg.h, i });
+    if (!r) return;
+    if (explainSourceIdx >= 0 && cells[explainSourceIdx]) cells[explainSourceIdx].el.classList.remove('reason-src');
+    explainSourceIdx = r.sourceIdx;
+    if (cells[r.sourceIdx]) cells[r.sourceIdx].el.classList.add('reason-src');
+    showHintTooltip(i, r.text);
+  }
+  function renderConflicts() {
+    const bad = V.findConflicts({ cells, w: cfg.w, h: cfg.h, started, ended });
+    conflictSet = bad;
+    cells.forEach(c => c.el.classList.remove('conflict'));
+    bad.forEach(i => { if (cells[i]) cells[i].el.classList.add('conflict'); });
+  }
+
+  function applyAccessibility() {
+    document.body.classList.toggle('reduce-motion', p.reduceMotion);
+    document.body.classList.toggle('color-blind', p.colorBlind);
+    $('cellScale').value = String(Math.round(p.boardScale * 100));
+    $('cellScaleLabel').textContent = Math.round(p.boardScale * 100) + '%';
+    $('reduceMotion').checked = p.reduceMotion;
+    $('colorBlind').checked = p.colorBlind;
+    $('hintToggle').checked = hintMode;
+    fitBoardCell();
+  }
+
+  function addPoints(n) {
+    score += n;
+    if (mode === 'run') { runBank += n; runScore += n; }
+    $('scoreVal').textContent = score;
+    if (mode === 'run') $('bankVal').textContent = runBank;
+  }
+  function defuseMine(i) {
+    const c = cells[i];
+    if (c.flag) { c.flag = false; flagCount = Math.max(0, flagCount - 1); }
+    if (mode === 'run') {
+      if (runShields > 0) runShields--;
+      shields = runShields;
+      runStats.minesDefused++;
+    } else {
+      shields = Math.max(0, shields - 1);
+    }
+    c.defused = true; c.open = true; c.scan = '';
+    renderCell(i);
+    popup(i, '🛡');
+    A.beep(260, .08, 'square', .06);
+  }
+
+  function onLeft(i) {
+    if (ended || paused) return;
+    if ($('shopOverlay').classList.contains('show') || $('resultOverlay').classList.contains('show') || $('statsOverlay').classList.contains('show')) return;
+    setCursor(i);
+    if (scanArmed) { scan(i, { fromArmed: true }); return; }
+    const c = cells[i];
+    if (c.open) { chord(i); return; }
+    if (c.flag) { setStatus('Снимите флаг (ПКМ), чтобы открыть клетку.'); return; }
+    if (!started) { generate(i); started = true; startTimer(); }
+    if (c.mine) {
+      const haveShield = (mode === 'run' ? runShields : shields) > 0;
+      if (haveShield) {
+        defuseMine(i);
+        const left = mode === 'run' ? runShields : shields;
+        setStatus(`Щит спас! Мина обезврежена. Осталось щитов: ${left}.`);
+        updateHud(); checkWin(); return;
+      }
+      lose(i); return;
+    }
+    reveal(i); bumpCombo(); checkWin();
+  }
+  function onRight(i) {
+    if (ended || paused || cells[i].open) return;
+    const c = cells[i];
+    c.flag = !c.flag;
+    flagCount += c.flag ? 1 : -1;
+    renderCell(i);
+    A.beep(c.flag ? 520 : 360, .05, 'square', .05);
+    updateHud();
+  }
+  function chord(i) {
+    const c = cells[i];
+    if (!c.open || !c.adj) return;
+    const ns = neighbors(i);
+    const flagged = ns.filter(n => cells[n].flag).length;
+    if (flagged !== c.adj) { setStatus(`Флагов рядом: ${flagged} из ${c.adj}.`); return; }
+    const targets = ns.filter(n => !cells[n].open && !cells[n].flag);
+    if (!targets.length) return;
+    const mineTargets = targets.filter(n => cells[n].mine);
+    if (mineTargets.length) {
+      const available = mode === 'run' ? runShields : shields;
+      if (available >= mineTargets.length) {
+        mineTargets.forEach(defuseMine);
+        const safeTargets = targets.filter(n => !cells[n].mine);
+        if (safeTargets.length) { reveal(safeTargets); bumpCombo(); }
+        const left = mode === 'run' ? runShields : shields;
+        setStatus(`Щит обезвредил мину (${mineTargets.length}). Осталось щитов: ${left}.`);
+        updateHud(); checkWin(); return;
+      }
+      lose(mineTargets[0]); return;
+    }
+    reveal(targets); bumpCombo(); checkWin();
+  }
+  function reveal(start) {
+    const queue = Array.isArray(start) ? start.slice() : [start];
+    let openedNow = 0;
+    while (queue.length) {
+      const i = queue.pop();
+      const c = cells[i];
+      if (!c || c.open || c.flag || c.mine) continue;
+      c.open = true; openedCount++; openedNow++;
+      renderCell(i);
+      if (c.treasure) {
+        treasuresFound++;
+        if (mode === 'run') runStats.treasures++;
+        addPoints(150);
+        popup(i, '+150 ⭐');
+        A.beep(880, .09, 'sine', .08);
+        setTimeout(() => A.beep(1320, .12, 'sine', .06), 80);
+      }
+      if (c.adj === 0) {
+        neighbors(i).forEach(n => {
+          if (!cells[n].open && !cells[n].mine && !cells[n].flag) queue.push(n);
+        });
+      }
+    }
+    if (openedNow <= 0) return;
+    if (openedNow > 1) {
+      A.beep(180, .08, 'sine', .07);
+      setTimeout(() => A.beep(280, .08, 'sine', .06), 35);
+      setTimeout(() => A.beep(420, .09, 'triangle', .055), 75);
+      setTimeout(() => A.beep(660, .11, 'triangle', .045), 120);
+      if (openedNow >= 8) setTimeout(() => A.beep(880, .12, 'sine', .04), 170);
+    } else {
+      const pitch = 460 + Math.min(combo, 8) * 35;
+      A.beep(pitch, .08, 'triangle', .07);
+      setTimeout(() => A.beep(pitch * 1.45, .06, 'sine', .04), 35);
+    }
+  }
+  function bumpCombo() {
+    const now = paused ? (pauseStartedAt || Date.now()) : Date.now();
+    combo = (now - lastOpenAt <= COMBO_MS) ? Math.min(combo + 1, 8) : 1;
+    lastOpenAt = now;
+    if (combo > maxCombo) maxCombo = combo;
+    if (combo > runStats.maxCombo) runStats.maxCombo = combo;
+    addPoints(10 * Math.max(1, combo));
+    if (combo > 1) popup(cursor, `×${combo}`);
+    updateHud();
+  }
+  function popup(i, text) {
+    const c = cells[i]; if (!c) return;
+    const el = c.el;
+    const q = document.createElement('div');
+    q.className = 'float';
+    q.textContent = text;
+    q.style.left = (el.offsetLeft + 4) + 'px';
+    q.style.top = (el.offsetTop - 2) + 'px';
+    boardEl.appendChild(q);
+    setTimeout(() => q.remove(), 850);
+    el.classList.add('pop');
+    setTimeout(() => el.classList.remove('pop'), 180);
+  }
+
+  function setScanArmed(v) {
+    scanArmed = !!v;
+    $('scanBtn').classList.toggle('armed', scanArmed);
+    boardEl.classList.toggle('scan-armed', scanArmed);
+    if (scanArmed) setStatus('Режим сканера: кликните по закрытой клетке (повторно — отмена).');
+  }
+  function scan(i) {
+    if (ended || paused) { setScanArmed(false); return; }
+    if (!started) { setStatus('Сначала откройте любую клетку.'); setScanArmed(false); return; }
+    if (scanners <= 0) { setStatus('Заряды сканера закончились.'); A.beep(180, .12, 'square', .05); setScanArmed(false); return; }
+    if (i < 0 || !cells[i]) { setStatus('Наведите курсор на клетку.'); return; }
+    const c = cells[i];
+    if (c.open) { setStatus('Эта клетка уже открыта.'); return; }
+    if (c.scan) { setStatus('Эта клетка уже просканирована.'); return; }
+    c.scan = c.mine ? 'mine' : 'safe';
+    scanners--;
+    if (mode === 'run') { runScanners = scanners; runStats.scansUsed++; }
+    setScanArmed(false);
+    renderCell(i);
+    setStatus(c.mine ? '⚠ Сканер: здесь мина. Ставьте флаг.' : '✓ Сканер: здесь безопасно.');
+    popup(i, c.mine ? '!' : '✓');
+    A.beep(c.mine ? 220 : 760, .08, 'sine', .07);
+    updateHud();
+  }
+  function useSafeOpen() {
+    if (ended || paused || mode !== 'run') return;
+    if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
+    if (safeOpens <= 0) { setStatus('Нет зарядов безопасного открытия. Купите в магазине.'); A.beep(180, .12, 'square', .05); return; }
+    const candidates = [];
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      if (!c.open && !c.mine && !c.flag) candidates.push(i);
+    }
+    if (!candidates.length) { setStatus('Нет безопасных закрытых клеток.'); return; }
+    const i = candidates[Math.floor(Math.random() * candidates.length)];
+    safeOpens--; runSafe = safeOpens; runStats.safeOpensUsed++;
+    reveal(i); popup(i, '✨');
+    setStatus('Безопасное открытие: клетка открыта.');
+    bumpCombo(); checkWin();
+  }
+
+  function recordFinish(won) {
+    const stats = S.loadStats();
+    const rec = {
+      won, mode: isDaily ? 'daily' : mode, diff: diffKey,
+      score: mode === 'run' && !isDaily ? runScore : score,
+      time: elapsed, round: runRound + 1
+    };
+    if (isDaily) S.submitDaily(stats, rec);
+    else S.recordGame(stats, rec);
+    S.saveStats(stats);
+  }
+
+  function lose(idx) {
+    ended = true;
+    clearInterval(timerId);
+    if (idx !== undefined && cells[idx]) {
+      cells[idx].el.classList.add('mine-hit');
+      if (!cells[idx].open) { cells[idx].open = true; renderCell(idx); }
+    }
+    if (mode === 'run' && runExtraLife > 0) {
+      runExtraLife = 0;
+      persistInventoryFromRound();
+      $('comboFill').style.width = '0%';
+      updateHud();
+      A.beep(220, .10, 'sawtooth', .06);
+      setTimeout(() => A.beep(440, .10, 'triangle', .05), 90);
+      setStatus(`❤️ Второй шанс сработал! Раунд ${runRound + 1} перезапускается (без потери забега).`, 'win');
+      setTimeout(() => { if (mode === 'run') initRound(); }, 900);
+      return;
+    }
+    cells.forEach((c, i) => {
+      if (c.mine && !c.open) { c.open = true; renderCell(i); }
+      else if (c.flag && !c.mine) cells[i].el.classList.add('wrong');
+    });
+    $('comboFill').style.width = '0%';
+    A.beep(140, .18, 'sawtooth', .08);
+    setTimeout(() => A.beep(90, .3, 'sawtooth', .06), 160);
+    recordFinish(false);
+    if (mode === 'run') {
+      persistInventoryFromRound();
+      if (runScore > S.getRunBest()) S.setRunBest(runScore);
+      S.clearRun();
+      updateHud();
+      setStatus(`💥 Мина. Забег окончен на раунде ${runRound + 1}/10. Счёт забега: ${runScore}.`, 'lose');
+      showRunResult(false);
+    } else {
+      if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
+      if (isDaily) updateDailyBadge();
+      updateHud();
+      setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».', 'lose');
+    }
+  }
+  function checkWin() {
+    const safeTotal = cfg.w * cfg.h - cfg.mines;
+    if (openedCount !== safeTotal) return;
+    ended = true;
+    clearInterval(timerId);
+    const timeBonus = Math.max(0, 300 - elapsed * 3);
+    const scanBonus = scanners * 75;
+    addPoints(timeBonus + scanBonus);
+    cells.forEach((c, i) => { if (c.mine && !c.flag && !c.defused) { c.flag = true; flagCount++; renderCell(i); } });
+    $('comboFill').style.width = '0%';
+    combo = 0;
+    persistInventoryFromRound();
+    // Intermediate run rounds are not separate games in statistics.
+    if (mode !== 'run' || runRound >= RUN_ROUNDS.length - 1) recordFinish(true);
+
+    if (mode === 'run') {
+      runStats.roundsWon++;
+      if (runScore > S.getRunBest()) S.setRunBest(runScore);
+      updateHud();
+      A.beepWin();
+      if (runRound >= RUN_ROUNDS.length - 1) {
+        S.clearRun();
+        setStatus(`🏆 Забег пройден! Все 10 раундов. Итог: ${runScore} очков.`, 'win');
+        showRunResult(true);
+      } else {
+        S.clearRun(); // shop state is saved after purchase / next round
+        setStatus(`🏆 Раунд ${runRound + 1} пройден! Банк: ${runBank}. Откройте магазин.`, 'win');
+        openShop();
+      }
+    } else {
+      if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
+      if (isDaily) updateDailyBadge();
+      updateHud();
+      setStatus(`🏆 Поле чистое! ${C.fmtTime(elapsed)} · сокровища ${treasuresFound}/${treasuresTotal} · бонус +${timeBonus + scanBonus}. Итог: ${score} очков.`, 'win');
+      A.beepWin();
+    }
+  }
+
+  function renderCell(i) {
+    const c = cells[i], el = c.el;
+    const cls = ['cell'];
+    if (c.open) cls.push('open');
+    if (c.mine && c.open && !c.defused) cls.push('mine');
+    if (c.defused) cls.push('shielded');
+    if (c.treasure && c.open) cls.push('treasure');
+    if (c.scan === 'safe' && !c.open) cls.push('safe-scan');
+    if (c.scan === 'mine' && !c.open) cls.push('mine-scan');
+    if (c.flag && !c.open) cls.push('flag');
+    if (cursor === i) cls.push('cursor');
+    if (c.adj && c.open && !c.mine) cls.push('n' + c.adj);
+    if (conflictSet.has(i)) cls.push('conflict');
+    if (hintTarget && hintTarget.index === i) cls.push(hintTarget.kind === 'safe' ? 'hint-safe' : 'hint-mine');
+    if (hintTarget && hintTarget.sourceIdx === i) cls.push('reason-src');
+    el.className = cls.join(' ');
+    if (c.open) {
+      if (c.defused) el.textContent = '🛡';
+      else if (c.mine) el.textContent = '💣';
+      else if (c.treasure) el.textContent = '⭐';
+      else el.textContent = c.adj || '';
+    } else {
+      el.textContent = c.flag ? '⚑' : (c.scan === 'safe' ? '·' : (c.scan === 'mine' ? '!' : ''));
+    }
+    el.setAttribute('aria-label', c.open
+      ? (c.defused ? 'мина обезврежена' : c.mine ? 'мина' : c.treasure ? 'сокровище' : c.adj ? `${c.adj} мин рядом` : 'пусто')
+      : (c.flag ? 'флаг' : c.scan === 'mine' ? 'сканер: мина' : c.scan === 'safe' ? 'сканер: безопасно' : 'закрыто'));
+  }
+
+  function updateDailyBadge() {
+    const rec = S.getDailyRecord(dailyDate || C.dateKey());
+    $('dailyBest').textContent = String(rec.bestScore || 0);
+  }
+
+  function updateHud() {
+    const shieldsShow = mode === 'run' ? runShields : shields;
+    const scannersShow = mode === 'run' ? runScanners : scanners;
+    const safeShow = mode === 'run' ? runSafe : safeOpens;
+    $('timeVal').textContent = C.fmtTime(elapsed);
+    $('minesVal').textContent = Math.max(0, cfg.mines - flagCount);
+    $('scoreVal').textContent = score;
+    $('comboVal').textContent = '×' + Math.max(1, combo);
+    $('scannerVal').textContent = scannersShow;
+    $('scanCount').textContent = scannersShow;
+    $('shieldVal').textContent = shieldsShow;
+    $('bankVal').textContent = runBank;
+    $('lifeVal').textContent = runExtraLife + '/1';
+    $('safeCount').textContent = safeShow;
+    $('treasureVal').textContent = treasuresFound + '/' + treasuresTotal;
+    const best = mode === 'run' ? Math.max(S.getRunBest(), runScore) : Math.max(S.getBest('classic', diffKey), score);
+    $('bestVal').textContent = best;
+    $('seedVal').textContent = seed ? (mode === 'run' ? `${runBaseSeed} · r${runRound + 1}` : seed) : '—';
+    if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
+    $('safeBtn').disabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused);
+    $('scanBtn').disabled = (scannersShow <= 0 || ended || paused);
+    $('hintBtn').disabled = (!hintMode || !started || ended || paused);
+    $('pauseBtn').style.display = mode === 'run' ? '' : 'none';
+    $('hintBtn').style.display = hintMode ? '' : 'none';
+    if (trainMode) renderTrainingHints();
+    renderConflicts();
+    if (mode === 'run' && started && !ended) saveRunSnapshot();
+  }
+
+  function setStatus(text, kind) {
+    const el = $('status');
+    el.textContent = text;
+    el.classList.remove('win', 'lose');
+    if (kind) el.classList.add(kind);
+  }
+
+  // ---------- Run resume ----------
+  function saveRunSnapshot() {
+    S.saveRun({
+      version: 1, runRound, runBank, runScore,
+      runShields, runScanners, runSafe, runExtraLife,
+      runBaseSeed, seed, diffKey, started,
+      elapsed, score, combo, maxCombo,
+      openedCount, flagCount, treasuresFound, treasuresTotal, cursor,
+      runStats: JSON.parse(JSON.stringify(runStats)),
+      cells: cells.map(c => ({
+        mine: c.mine, open: c.open, flag: c.flag, adj: c.adj,
+        scan: c.scan, treasure: c.treasure, defused: c.defused
+      }))
+    });
+  }
+  function restoreRun() {
+    const s = S.loadRun();
+    if (!s || s.version !== 1) { setStatus('Нет сохранённого забега.'); syncModeUI(); return; }
+    mode = 'run'; isDaily = false; runActive = true;
+    runRound = s.runRound || 0;
+    runBank = s.runBank || 0;
+    runScore = s.runScore || 0;
+    runShields = s.runShields || 0;
+    runScanners = s.runScanners == null ? 2 : s.runScanners;
+    runSafe = s.runSafe || 0;
+    runExtraLife = s.runExtraLife || 0;
+    runBaseSeed = s.runBaseSeed || '';
+    diffKey = DIFFS[s.diffKey] ? s.diffKey : 'easy';
+    runStats = Object.assign({ roundsWon: 0, minesDefused: 0, treasures: 0, safeOpensUsed: 0, scansUsed: 0, maxCombo: 1, time: 0 }, s.runStats || {});
+    setSeed(s.seed || `${runBaseSeed}-r${runRound + 1}`);
+    closeOverlays();
+    syncModeUI();
+    initRound(s);
+    setStatus(`▶ Забег восстановлен: раунд ${runRound + 1}/10, счёт ${runScore}.`, 'win');
+  }
+
+  // ---------- Share / pause ----------
+  function currentResultText() {
+    const where = isDaily ? `челлендж ${dailyDate}` :
+      (mode === 'run' ? `забег, раунд ${runRound + 1}/10` : `классика ${DIFFS[diffKey].name}`);
+    if (!started) return `${where}: не начинал`;
+    if (ended) return `${where}: ${mode === 'run' ? runScore : score} очков за ${C.fmtTime(elapsed)}`;
+    return `${where}: ${mode === 'run' ? runScore : score} очков за ${C.fmtTime(elapsed)} (в процессе)`;
+  }
+  function buildShareUrl(withResult) {
+    const u = new URL(location.href);
+    u.searchParams.set('seed', mode === 'run' ? runBaseSeed : seed);
+    u.searchParams.set('mode', mode);
+    if (mode === 'classic') u.searchParams.set('diff', diffKey);
+    if (isDaily) u.searchParams.set('daily', '1');
+    if (withResult) u.searchParams.set('res', currentResultText());
+    return u.toString();
+  }
+  async function copyToClipboard(text, okMsg) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        setStatus(okMsg, 'win'); return;
+      }
+    } catch (_) {}
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    let ok = false;
+    try { ta.select(); ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    if (ok) { setStatus(okMsg, 'win'); return; }
+    $('seedInput').value = text;
+    $('seedInput').select();
+    setStatus('Скопируйте вручную (Ctrl+C): ' + text);
+  }
+  function startWithSeed(s) {
+    const v = String(s || '').trim();
+    if (!v) { setStatus('Введите сид или оставьте пустым для случайного.'); return; }
+    setSeed(v);
+    if (mode === 'run') { runBaseSeed = v; startRun(true, true); }
+    else startClassic(diffKey, true);
+    $('seedInput').value = v;
+    setStatus('Поле по сиду «' + v + '» готово. Удачи!', 'win');
+  }
+  function setPaused(v) {
+    if (mode !== 'run' || !started || ended) return;
+    const next = !!v;
+    if (paused === next) return;
+    paused = next;
+    if (paused) {
+      pauseStartedAt = Date.now();
+      $('pauseBtn').textContent = '▶ Продолжить';
+      $('pauseBtn').classList.add('on');
+    } else {
+      if (pauseStartedAt) lastOpenAt += Date.now() - pauseStartedAt;
+      pauseStartedAt = 0;
+      $('pauseBtn').textContent = '⏸ Пауза';
+      $('pauseBtn').classList.remove('on');
+    }
+    boardEl.classList.toggle('paused', paused);
+    setStatus(paused ? '⏸ Пауза. Поле скрыто, таймер и комбо остановлены.' : 'Продолжаем игру.');
+    updateHud();
+  }
+  function togglePause() { setPaused(!paused); }
+
+  // ---------- Shop / result ----------
+  function openShop() {
+    runExtraLife = 0;
+    runLifeBoughtThisShop = false;
+    refreshShop();
+    $('shopOverlay').classList.add('show');
+  }
+  function refreshShop() {
+    $('shopRoundDone').textContent = String(runRound + 1);
+    $('shopBank').textContent = String(runBank);
+    $('shopRunScore').textContent = String(runScore);
+    $('shopScanHave').textContent = String(runScanners);
+    $('shopShieldHave').textContent = String(runShields);
+    $('shopSafeHave').textContent = String(runSafe);
+    $('shopLifeHave').textContent = String(runExtraLife);
+    $('buyScan').disabled = runBank < SHOP.scan.price;
+    $('buyShield').disabled = runBank < SHOP.shield.price || runShields >= SHOP.shield.max;
+    $('buySafe').disabled = runBank < SHOP.safe.price;
+    $('buyLife').disabled = runLifeBoughtThisShop || runExtraLife >= SHOP.life.max || runBank < SHOP.life.price;
+    $('buyScan').textContent = runBank < SHOP.scan.price ? 'Не хватает очков' : 'Купить';
+    $('buyShield').textContent = runShields >= SHOP.shield.max ? 'Максимум (2)' : (runBank < SHOP.shield.price ? 'Не хватает очков' : 'Купить');
+    $('buySafe').textContent = runBank < SHOP.safe.price ? 'Не хватает очков' : 'Купить';
+    $('buyLife').textContent = (runLifeBoughtThisShop || runExtraLife >= SHOP.life.max)
+      ? 'Уже куплен (1/раунд)' : (runBank < SHOP.life.price ? 'Не хватает очков' : 'Купить (700)');
+    $('nextRoundBtn').textContent = `Начать раунд ${runRound + 2}`;
+    $('shopTitle').textContent = `Магазин после раунда ${runRound + 1}`;
+    $('shopSubtitle').textContent = runRound >= RUN_ROUNDS.length - 2
+      ? 'Последний рывок! Второй шанс стоит как 2 щита и доступен только 1 раз за раунд.'
+      : 'Раунд пройден. Потратьте банк на бонусы перед следующим раундом. Второй шанс — 1 раз за раунд.';
+  }
+  function buyItem(kind) {
+    if (mode !== 'run') return;
+    let bought = '';
+    if (kind === 'scan') {
+      if (runBank < SHOP.scan.price) { setStatus('Недостаточно очков для сканера.'); refreshShop(); return; }
+      runBank -= SHOP.scan.price; runScanners++; scanners = runScanners; bought = 'Сканер куплен.';
+    } else if (kind === 'shield') {
+      if (runShields >= SHOP.shield.max) { setStatus('Максимум щитов: 2.'); refreshShop(); return; }
+      if (runBank < SHOP.shield.price) { setStatus('Недостаточно очков для щита.'); refreshShop(); return; }
+      runBank -= SHOP.shield.price; runShields++; shields = runShields; bought = `Щит куплен. Щитов теперь: ${runShields}.`;
+    } else if (kind === 'safe') {
+      if (runBank < SHOP.safe.price) { setStatus('Недостаточно очков для безопасного открытия.'); refreshShop(); return; }
+      runBank -= SHOP.safe.price; runSafe++; safeOpens = runSafe; bought = 'Безопасное открытие куплено.';
+    } else if (kind === 'life') {
+      if (runLifeBoughtThisShop) { setStatus('Второй шанс в этом раунде уже куплен (лимит 1).'); refreshShop(); return; }
+      if (runExtraLife >= SHOP.life.max) { setStatus('Второй шанс уже есть.'); refreshShop(); return; }
+      if (runBank < SHOP.life.price) { setStatus('Недостаточно очков для второго шанса.'); refreshShop(); return; }
+      runBank -= SHOP.life.price; runExtraLife = 1; runLifeBoughtThisShop = true;
+      bought = 'Второй шанс куплен! При ошибке без щита раунд перезапустится (1 раз).';
+    }
+    if (!bought) return;
+    persistInventoryFromRound();
+    updateHud();
+    refreshShop();
+    setStatus(bought, 'win');
+    A.beep(760, .06, 'sine', .05);
+  }
+  function nextRoundFromShop() {
+    $('shopOverlay').classList.remove('show');
+    runRound++;
+    if (runRound >= RUN_ROUNDS.length) { showRunResult(true); return; }
+    setSeed(`${runBaseSeed}-r${runRound + 1}`);
+    initRound();
+    saveRunSnapshot();
+  }
+  function showRunResult(won) {
+    const best = S.getRunBest();
+    $('resultTitle').textContent = won ? '🏆 Забег пройден!' : '💥 Забег окончен';
+    $('resultSubtitle').textContent = won
+      ? 'Вы прошли все 10 раундов. Отличная серия!'
+      : `Мина без щита остановила забег на раунде ${runRound + 1} из 10.`;
+    $('resultBig').textContent = `Счёт забега: ${runScore} очков`;
+    const bestLine = runScore >= best ? 'Это новый рекорд забега!' : `Рекорд забега: ${best}.`;
+    const stats = `Раундов пройдено: ${runStats.roundsWon}/10 · Макс. комбо: ×${runStats.maxCombo} · Сокровищ: ${runStats.treasures} · Сканеров использовано: ${runStats.scansUsed} · Безопасных открытий: ${runStats.safeOpensUsed} · Обезврежено мин щитом: ${runStats.minesDefused} · Время в забеге: ${C.fmtTime(runStats.time)}`;
+    $('resultDetail').textContent = `${bestLine} Банк: ${runBank}. ${stats}`;
+    $('resultRestart').textContent = 'Новый забег';
+    $('resultOverlay').classList.add('show');
+  }
+
+  function openStats() {
+    const s = S.loadStats();
+    const rate = (w, g) => g ? Math.round(w / g * 100) + '%' : '—';
+    const row = (name, v) => `<tr><td>${name}</td><td>${v.games}</td><td>${v.wins}</td><td>${rate(v.wins, v.games)}</td><td>${v.bestScore}</td>${v.bestTime !== undefined ? `<td>${C.fmtTime(v.bestTime)}</td>` : '<td>—</td>'}</tr>`;
+    const dailyRec = s.daily.dates[C.dateKey()] || { games: 0, wins: 0, bestScore: 0 };
+    $('statsBody').innerHTML = `
+      <p>Всего игр: <b>${s.games}</b> · побед: <b>${s.wins}</b> · текущая серия: <b>${s.currentStreak}</b> · лучшая серия: <b>${s.bestStreak}</b></p>
+      <table class="stats-table"><thead><tr><th>Режим</th><th>Игр</th><th>Побед</th><th>Винрейт</th><th>Рекорд</th><th>Лучшее время</th></tr></thead><tbody>
+        ${row('Лёгкий', s.classic.easy)}
+        ${row('Средний', s.classic.mid)}
+        ${row('Сложный', s.classic.hard)}
+        ${row('Забег', s.run)}
+        ${row('Сегодня', dailyRec)}
+      </tbody></table>
+      <p>Ежедневная серия: <b>${s.daily.streak}</b> (лучшая ${s.daily.bestStreak}) · рекорд дня: <b>${dailyRec.bestScore}</b></p>`;
+    $('statsOverlay').classList.add('show');
+  }
+
+  // ---------- Input / wiring ----------
+  document.addEventListener('keydown', e => {
+    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if ($('statsOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('statsOverlay').classList.remove('show');
+      return;
+    }
+    if ($('helpOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('helpOverlay').classList.remove('show');
+      return;
+    }
+    if ($('shopOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') nextRoundFromShop();
+      return;
+    }
+    if ($('resultOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('resultOverlay').classList.remove('show');
+      return;
+    }
+    const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (moves[e.key]) {
+      e.preventDefault();
+      const [dx, dy] = moves[e.key];
+      const x = C.clamp((cursor % cfg.w) + dx, 0, cfg.w - 1);
+      const y = C.clamp(Math.floor(cursor / cfg.w) + dy, 0, cfg.h - 1);
+      setCursor(y * cfg.w + x); return;
+    }
+    if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); onLeft(cursor); }
+    else if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') onRight(cursor);
+    else if (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы' || e.key === 'і' || e.key === 'І') {
+      if (scanArmed) { setScanArmed(false); setStatus('Сканер отменён.'); return; }
+      if (paused) { setStatus('Снимите паузу, чтобы пользоваться сканером.'); return; }
+      if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
+      if (scanners <= 0) { setStatus('Заряды сканера закончились.'); A.beep(180, .12, 'square', .05); return; }
+      setScanArmed(true);
+    }
+    else if (e.key === 'b' || e.key === 'B' || e.key === 'и' || e.key === 'И') useSafeOpen();
+    else if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') newGame();
+    else if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') A.toggleSound();
+    else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') $('helpOverlay').classList.add('show');
+    else if (e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') togglePause();
+    else if (e.key === 'q' || e.key === 'Q' || e.key === 'й' || e.key === 'Й') giveHint();
+    else if (e.key === 't' || e.key === 'T' || e.key === 'е' || e.key === 'Е') { $('trainToggle').checked = !$('trainToggle').checked; $('trainToggle').dispatchEvent(new Event('change')); }
+    else if (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') toggleSide();
+    else if (e.key === 'd' || e.key === 'D' || e.key === 'в' || e.key === 'В') startDaily();
+    else if (e.key === 'u' || e.key === 'U' || e.key === 'г' || e.key === 'Г') openStats();
+    else if (['1', '2', '3'].includes(e.key) && mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
+  });
+
+  $('scanBtn').addEventListener('mousedown', e => e.preventDefault());
+  $('scanBtn').addEventListener('click', e => {
+    e.preventDefault();
+    if (scanArmed) { setScanArmed(false); setStatus('Сканер отменён.'); return; }
+    if (paused) { setStatus('Снимите паузу, чтобы пользоваться сканером.'); return; }
+    if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
+    if (scanners <= 0) { setStatus('Заряды сканера закончились.'); A.beep(180, .12, 'square', .05); return; }
+    setScanArmed(true);
+  });
+  $('safeBtn').addEventListener('click', useSafeOpen);
+  $('newBtn').addEventListener('click', newGame);
+  $('soundBtn').addEventListener('click', A.toggleSound);
+  $('sfxVol').addEventListener('input', e => A.setSfxVolume(Number(e.target.value) / 100));
+  $('sfxVol').addEventListener('change', e => A.setSfxVolume(Number(e.target.value) / 100));
+  $('musicBtn').addEventListener('click', A.toggleMusic);
+  $('musicPrev').addEventListener('click', A.playPrevTrack);
+  $('musicNext').addEventListener('click', () => A.playNextTrack(true));
+  $('musicMode').addEventListener('click', A.cycleMusicMode);
+  $('musicVol').addEventListener('input', e => A.setMusicVolume(Number(e.target.value) / 100));
+  $('musicVol').addEventListener('change', e => A.setMusicVolume(Number(e.target.value) / 100));
+  $('musicSeek').addEventListener('input', e => A.seekMusic(Number(e.target.value) / 1000));
+  $('musicSeek').addEventListener('change', e => A.seekMusic(Number(e.target.value) / 1000));
+  $('trainToggle').addEventListener('change', e => {
+    trainMode = p.trainMode = !!e.target.checked;
+    S.savePrefs();
+    if (!trainMode) clearTrainingHints(); else renderTrainingHints();
+  });
+  $('hintToggle').addEventListener('change', e => {
+    hintMode = p.hintMode = !!e.target.checked;
+    S.savePrefs();
+    applyAccessibility();
+    if (!hintMode) clearHint();
+    updateHud();
+    setStatus(hintMode ? 'Подсказки включены: Q — подсказать ход, наведение — объяснение.' : 'Подсказки выключены.');
+  });
+  $('hintBtn').addEventListener('click', giveHint);
+  $('pauseBtn').addEventListener('click', togglePause);
+  $('applySeed').addEventListener('click', () => startWithSeed($('seedInput').value));
+  $('copySeedLink').addEventListener('click', () => copyToClipboard(buildShareUrl(false), 'Ссылка на поле скопирована.'));
+  $('copySeedResult').addEventListener('click', () => copyToClipboard(buildShareUrl(true), 'Ссылка с результатом скопирована.'));
+  $('shareBtn').addEventListener('click', () => copyToClipboard(buildShareUrl(true), 'Ссылка с сидом и результатом скопирована — отправьте её другу.'));
+  $('seedVal').addEventListener('click', () => {
+    const s = mode === 'run' ? runBaseSeed : seed;
+    copyToClipboard(s, 'Сид скопирован: ' + s);
+  });
+  $('cellScale').addEventListener('input', e => {
+    p.boardScale = Number(e.target.value) / 100;
+    $('cellScaleLabel').textContent = e.target.value + '%';
+    S.savePrefs(); fitBoardCell();
+  });
+  $('reduceMotion').addEventListener('change', e => { p.reduceMotion = !!e.target.checked; S.savePrefs(); applyAccessibility(); });
+  $('colorBlind').addEventListener('change', e => { p.colorBlind = !!e.target.checked; S.savePrefs(); applyAccessibility(); });
+  $('helpBtn').addEventListener('click', () => $('helpOverlay').classList.add('show'));
+  $('closeHelp').addEventListener('click', () => $('helpOverlay').classList.remove('show'));
+  $('helpOverlay').addEventListener('click', e => { if (e.target === $('helpOverlay')) $('helpOverlay').classList.remove('show'); });
+  $('statsBtn').addEventListener('click', openStats);
+  $('statsClose').addEventListener('click', () => $('statsOverlay').classList.remove('show'));
+  $('statsOverlay').addEventListener('click', e => { if (e.target === $('statsOverlay')) $('statsOverlay').classList.remove('show'); });
+  $('dailyBtn').addEventListener('click', startDaily);
+  $('resumeBtn').addEventListener('click', restoreRun);
+
+  $('modeSeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    if (b.dataset.mode === mode) return;
+    if (b.dataset.mode === 'run') startRun(true); else startClassic(diffKey);
+  });
+  $('difficulty').addEventListener('click', e => {
+    const b = e.target.closest('button[data-diff]');
+    if (b) startClassic(b.dataset.diff);
+  });
+  $('buyScan').addEventListener('click', () => buyItem('scan'));
+  $('buyShield').addEventListener('click', () => buyItem('shield'));
+  $('buySafe').addEventListener('click', () => buyItem('safe'));
+  $('buyLife').addEventListener('click', () => buyItem('life'));
+  $('nextRoundBtn').addEventListener('click', nextRoundFromShop);
+  $('resultClose').addEventListener('click', () => $('resultOverlay').classList.remove('show'));
+  $('resultRestart').addEventListener('click', () => { $('resultOverlay').classList.remove('show'); startRun(true); });
+  $('resultOverlay').addEventListener('click', e => { if (e.target === $('resultOverlay')) $('resultOverlay').classList.remove('show'); });
+
+  function toggleSide() {
+    p.sideCollapsed = !p.sideCollapsed;
+    S.savePrefs();
+    applySideState();
+  }
+  function applySideState() {
+    $('sidePanel').classList.toggle('collapsed', p.sideCollapsed);
+    $('sideToggle').textContent = p.sideCollapsed ? '▼' : '▲';
+    $('sideToggle').title = p.sideCollapsed ? 'Развернуть панель (I)' : 'Свернуть/развернуть панель (I)';
+  }
+  $('sideToggle').addEventListener('click', toggleSide);
+
+  let resizeT = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeT);
+    resizeT = setTimeout(fitBoardCell, 60);
+  });
+  window.addEventListener('beforeunload', () => { if (mode === 'run' && started && !ended) saveRunSnapshot(); });
+
+  function spawnTitleSparks(el) {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const colors = ['#ffd866', '#ff7b72', '#ffa657', '#79c0ff', '#7ee787', '#d2a8ff', '#f2a7d8'];
+    for (let i = 0; i < 10; i++) {
+      const s = document.createElement('div');
+      s.className = 'spark';
+      const a = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 24;
+      s.style.left = (cx - 2) + 'px';
+      s.style.top = (cy - 2) + 'px';
+      s.style.setProperty('--dx', Math.cos(a) * dist + 'px');
+      s.style.setProperty('--dy', Math.sin(a) * dist + 'px');
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      s.style.background = color; s.style.color = color;
+      document.body.appendChild(s);
+      setTimeout(() => s.remove(), 750);
+    }
+  }
+  function boomTitleLetter() {
+    const letters = Array.from(document.querySelectorAll('#gameTitle .tl'));
+    if (!letters.length) return;
+    const el = letters[Math.floor(Math.random() * letters.length)];
+    el.classList.remove('boom');
+    void el.offsetWidth;
+    el.classList.add('boom');
+    spawnTitleSparks(el);
+    setTimeout(() => el.classList.remove('boom'), 600);
+  }
+  setInterval(() => {
+    if (document.hidden) return;
+    boomTitleLetter();
+    if (Math.random() < 0.25) setTimeout(boomTitleLetter, 140);
+  }, 2200);
+
+  // ---------- Boot ----------
+  S.loadPrefs();
+  A.init();
+  applySideState();
+  applyAccessibility();
+  trainMode = p.trainMode;
+  hintMode = p.hintMode;
+  $('trainToggle').checked = trainMode;
+  updateDailyBadge();
+
+  let urlSeed = '', urlMode = '', urlDiff = '', urlRes = '', urlDaily = '';
+  try {
+    const q = new URLSearchParams(location.search);
+    urlSeed = q.get('seed') || '';
+    urlMode = q.get('mode') || '';
+    urlDiff = q.get('diff') || '';
+    urlRes = q.get('res') || '';
+    urlDaily = q.get('daily') || '';
+  } catch (_) {}
+  if (urlDiff && DIFFS[urlDiff]) diffKey = urlDiff;
+  if (urlDaily === '1') applyDailyIdentity(urlSeed || C.dailySeed());
+  else if (urlSeed) setSeed(urlSeed);
+  if (urlMode === 'run') startRun(true, !!urlSeed);
+  else startClassic(diffKey, !!urlSeed, urlDaily === '1');
+  if (urlSeed) $('seedInput').value = urlSeed;
+  if (urlRes) setStatus('Соперник: ' + urlRes + ' · ваш сид ' + (mode === 'run' ? runBaseSeed : seed) + '. Покажите, что вы лучше!', 'win');
+})();
