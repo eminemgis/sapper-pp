@@ -938,6 +938,8 @@
     else if (['1', '2', '3'].includes(e.key) && mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
   });
 
+  // Suppress native context menu on board gaps, outline edges and paused overlay.
+  boardEl.addEventListener('contextmenu', e => e.preventDefault());
   $('scanBtn').addEventListener('mousedown', e => e.preventDefault());
   $('scanBtn').addEventListener('click', e => {
     e.preventDefault();

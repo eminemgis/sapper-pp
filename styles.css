@@ -129,7 +129,7 @@
   .cell.treasure { color: #ffd866; text-shadow: 0 0 10px rgba(255,216,102,.35); }
   .cell.shielded { color: #79c0ff; }
   .cell.wrong { background:#3a1f22; }
-  .cell.cursor { outline:2px solid var(--accent); outline-offset:1px; z-index:2; }
+  .cell.cursor { outline:2px solid var(--accent); outline-offset:-2px; z-index:2; }
   .cell.teach-frame { box-shadow: inset 0 0 0 2px rgba(255,255,255,.95), 0 0 0 1px rgba(255,255,255,.35); z-index:1; }
   .cell .prob {
     position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
