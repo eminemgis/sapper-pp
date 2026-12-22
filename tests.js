@@ -1,0 +1,206 @@
+// Browser regression tests for SaPper+ pure modules. No build step, no dependencies.
+(function () {
+  'use strict';
+  const C = window.Sapper.core, S = window.Sapper.store, V = window.Sapper.solver;
+  const tests = [];
+  function test(name, fn) { tests.push({ name, fn }); }
+  function eq(a, b, msg) {
+    if (a !== b) throw new Error((msg || 'values differ') + `: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`);
+  }
+  function near(a, b, msg) {
+    if (Math.abs(a - b) > 1e-9) throw new Error((msg || 'values differ') + `: ${a} !== ${b}`);
+  }
+  function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
+
+  test('сид: одинаковый сид даёт одинаковую последовательность', () => {
+    C.setSeed('regression-seed');
+    const a = Array.from({ length: 12 }, C.rand);
+    C.setSeed('regression-seed');
+    const b = Array.from({ length: 12 }, C.rand);
+    eq(JSON.stringify(a), JSON.stringify(b));
+    C.setSeed('other-seed');
+    ok(JSON.stringify(Array.from({ length: 12 }, C.rand)) !== JSON.stringify(a));
+  });
+
+  test('сид: генерация не использует Math.random', () => {
+    const orig = Math.random;
+    Math.random = () => { throw new Error('Math.random used in seeded generation'); };
+    try {
+      C.setSeed('fixed');
+      const a = C.generateBoard('fixed', 9, 9, 10, 40);
+      const b = C.generateBoard('fixed', 9, 9, 10, 40);
+      eq(JSON.stringify([...a.mines]), JSON.stringify([...b.mines]));
+      eq(JSON.stringify([...a.treasures]), JSON.stringify([...b.treasures]));
+      eq(a.mines.size, 10);
+    } finally { Math.random = orig; }
+  });
+
+  test('генерация: первый клик и его 3x3 безопасны', () => {
+    const board = C.generateBoard('safe-first', 9, 9, 10, 40);
+    C.neighbors(40, 9, 9).concat([40]).forEach(i => ok(!board.mines.has(i), 'mine near first click: ' + i));
+    board.mines.forEach(i => eq(board.adj[i], 0, 'opened mine adj'));
+  });
+
+  test('обучение: область 3x3 включает выбранную клетку', () => {
+    const area = C.trainingArea(40, 9, 9);
+    eq(area.length, 9);
+    eq(area[0], 40, 'selected cell must be first');
+    C.neighbors(40, 9, 9).forEach(n => ok(area.includes(n)));
+    const corner = C.trainingArea(0, 3, 3);
+    eq(JSON.stringify(corner.slice().sort((a, b) => a - b)), JSON.stringify([0, 1, 3, 4]));
+  });
+
+  test('issue #1: ошибочный флаг не делает реальную мину 0%', () => {
+    const cells = [
+      { open: true, mine: false, adj: 1, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: true,  defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const probs = V.calcProbabilities({ cells, w: 2, h: 2, mines: 1, started: true });
+    near(probs[1], 1 / 3, 'flagged safe cell');
+    near(probs[2], 1 / 3, 'real mine must not be 0%');
+    near(probs[3], 1 / 3);
+  });
+
+  test('сканер — достоверный факт, флаг — нет', () => {
+    const cells = [
+      { open: true, mine: false, adj: 2, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: 'mine' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: 'safe' }
+    ];
+    const probs = V.calcProbabilities({ cells, w: 3, h: 1, mines: 1, started: true });
+    eq(probs[1], 1, 'scanned mine');
+    eq(probs[2], 0, 'scanned safe');
+  });
+
+  test('подсказка: цифра с известными минами → безопасная клетка', () => {
+    const cells = [
+      { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: 'mine' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const h = V.findGuaranteed({ cells, w: 2, h: 2, started: true, ended: false });
+    ok(h && h.index === 2 && h.kind === 'safe', 'expected safe cell 2');
+  });
+
+  test('подсказка: все неизвестные — мины', () => {
+    const cells = [
+      { open: true, mine: false, adj: 2, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const h = V.findGuaranteed({ cells, w: 3, h: 1, started: true, ended: false });
+    ok(h && h.kind === 'mine', 'expected mine hint');
+  });
+
+  test('объяснение «почему» находит цифру-источник', () => {
+    const cells = [
+      { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: true,  adj: 0, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    // цифра 1 и три закрытые клетки — однозначного вывода нет
+    eq(V.explain({ cells, w: 2, h: 2, i: 2 }), null);
+    cells[1].scan = 'mine';
+    const r = V.explain({ cells, w: 2, h: 2, i: 2 });
+    ok(r && r.sourceIdx === 0 && r.kind === 'safe', 'expected explanation from cell 0');
+  });
+
+  test('конфликт: слишком много флагов рядом с цифрой', () => {
+    const cells = [
+      { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: true,  defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: true,  defused: false, scan: '' },
+      { open: false, mine: false, adj: 0, flag: false, defused: false, scan: '' }
+    ];
+    const bad = V.findConflicts({ cells, w: 2, h: 2, started: true, ended: false });
+    ok(bad.has(0) && bad.has(1) && bad.has(2), 'number and both flags must be highlighted');
+  });
+
+  test('ежедневный челлендж: сид и сложность зависят только от даты', () => {
+    const d = new Date(2026, 0, 21);
+    eq(C.dailySeed(d), 'daily-2026-01-21');
+    eq(C.dailySeed(d), C.dailySeed(new Date(2026, 0, 21)));
+    ok(C.dailySeed(new Date(2026, 0, 22)) !== C.dailySeed(d));
+    ok(C.DIFFS[C.dailyConfig(d)], 'config must be a valid difficulty');
+    eq(C.dailyConfig(d), C.dailyConfig(new Date(2026, 0, 21)));
+  });
+
+  test('ежедневный челлендж: обычный сид не заменяет сид дня', () => {
+    const d = new Date(2026, 0, 21);
+    const a = C.dailyIdentity('some-random-seed', d);
+    eq(a.date, '2026-01-21');
+    eq(a.seed, 'daily-2026-01-21');
+    eq(a.diff, C.dailyConfig(d));
+    const b = C.dailyIdentity('daily-2026-01-20', d);
+    eq(b.date, '2026-01-20');
+    eq(b.seed, 'daily-2026-01-20');
+  });
+
+  test('статистика: учёт игр и серий', () => {
+    const s = S.emptyStats();
+    S.recordGame(s, { won: true, mode: 'classic', diff: 'easy', score: 100, time: 42 });
+    S.recordGame(s, { won: true, mode: 'classic', diff: 'easy', score: 200, time: 30 });
+    S.recordGame(s, { won: false, mode: 'classic', diff: 'easy', score: 5, time: 10 });
+    eq(s.games, 3); eq(s.wins, 2); eq(s.currentStreak, 0); eq(s.bestStreak, 2);
+    eq(s.classic.easy.bestScore, 200); eq(s.classic.easy.bestTime, 30);
+  });
+
+  test('ежедневный челлендж не портит статистику классики', () => {
+    const s = S.emptyStats();
+    S.submitDaily(s, { won: true, diff: 'easy', score: 250, time: 35, dateKey: '2026-01-21' });
+    eq(s.games, 1); eq(s.wins, 1); eq(s.currentStreak, 1);
+    eq(s.classic.easy.games, 0, 'daily must not count as classic');
+    eq(s.classic.easy.wins, 0);
+    eq(s.daily.dates['2026-01-21'].bestScore, 250);
+    eq(s.daily.streak, 1);
+  });
+
+  test('ежедневная серия: новые дни, пропуск и поражение', () => {
+    let d = { dates: {}, streak: 0, bestStreak: 0, lastDate: '' };
+    d = S.updateDailyState(d, '2026-01-20', true, 10);
+    d = S.updateDailyState(d, '2026-01-20', true, 20);
+    eq(d.streak, 1, 'same day keeps streak');
+    eq(d.dates['2026-01-20'].bestScore, 20);
+    d = S.updateDailyState(d, '2026-01-21', true, 5);
+    eq(d.streak, 2, 'next day increments');
+    d = S.updateDailyState(d, '2026-01-23', true, 5);
+    eq(d.streak, 1, 'missed day resets to 1');
+    d = S.updateDailyState(d, '2026-01-24', false, 0);
+    eq(d.streak, 0, 'loss resets streak');
+    eq(d.bestStreak, 2);
+  });
+
+  test('сохранение забега: запись и восстановление', () => {
+    const backup = S.getJSON('run-snapshot', null);
+    try {
+      S.clearRun();
+      eq(S.loadRun(), null);
+      S.saveRun({ version: 1, runRound: 3, runScore: 777, cells: [{ open: true, mine: false }] });
+      const r = S.loadRun();
+      ok(r && r.runRound === 3 && r.runScore === 777 && r.cells[0].open === true);
+      ok(r.ts > 0, 'timestamp');
+      S.clearRun();
+      eq(S.loadRun(), null);
+    } finally {
+      if (backup === null) S.clearRun(); else S.setJSON('run-snapshot', backup);
+    }
+  });
+
+  // --- runner ---
+  const list = document.getElementById('list');
+  const summary = document.getElementById('summary');
+  let passed = 0;
+  tests.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 't';
+    try { t.fn(); passed++; el.textContent = '✓ ' + t.name; }
+    catch (err) { el.className += ' fail'; el.textContent = '✗ ' + t.name + ' — ' + err.message; }
+    list.appendChild(el);
+  });
+  summary.className = 'summary ' + (passed === tests.length ? 'ok' : 'fail');
+  summary.textContent = `${passed}/${tests.length} тестов пройдено`;
+})();

@@ -1,0 +1,187 @@
+// SaPper+ — core constants, seeded RNG and pure board helpers.
+// Loaded before every other script. No DOM access here (testable in browser/tests.html).
+(function () {
+  'use strict';
+
+  const Sapper = (window.Sapper = window.Sapper || {});
+
+  const DIFFS = {
+    easy: { name: 'Лёгкий',  w: 9,  h: 9,  mines: 10, cell: 34 },
+    mid:  { name: 'Средний', w: 16, h: 16, mines: 40, cell: 30 },
+    hard: { name: 'Сложный', w: 30, h: 16, mines: 99, cell: 27 }
+  };
+
+  const RUN_ROUNDS = [
+    { w: 9,  h: 9,  mines: 10,  cell: 34 },
+    { w: 9,  h: 9,  mines: 12,  cell: 34 },
+    { w: 9,  h: 9,  mines: 15,  cell: 34 },
+    { w: 16, h: 16, mines: 30,  cell: 30 },
+    { w: 16, h: 16, mines: 40,  cell: 30 },
+    { w: 16, h: 16, mines: 50,  cell: 30 },
+    { w: 16, h: 16, mines: 60,  cell: 28 },
+    { w: 30, h: 16, mines: 85,  cell: 27 },
+    { w: 30, h: 16, mines: 99,  cell: 27 },
+    { w: 30, h: 16, mines: 110, cell: 27 }
+  ];
+
+  const COMBO_MS = 1600;
+  const SHOP = {
+    scan:   { price: 150, name: 'Сканер' },
+    shield: { price: 350, name: 'Щит', max: 2 },
+    safe:   { price: 250, name: 'Безопасное открытие' },
+    life:   { price: 700, name: 'Второй шанс', max: 1 }
+  };
+
+  function xmur3(str) {
+    let h = 1779033703 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+      h = (h << 13) | (h >>> 19);
+    }
+    return function () {
+      h = Math.imul(h ^ (h >>> 16), 2246822507);
+      h = Math.imul(h ^ (h >>> 13), 3266489909);
+      h ^= h >>> 16;
+      return h >>> 0;
+    };
+  }
+
+  function mulberry32(a) {
+    return function () {
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function rngFor(seed) {
+    const h = xmur3(String(seed));
+    return mulberry32(h());
+  }
+
+  function makeSeed() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  let seed = '';
+  let rng = Math.random;
+  function setSeed(s) {
+    seed = String(s || makeSeed());
+    rng = rngFor(seed);
+    return seed;
+  }
+  function getSeed() { return seed; }
+  function rand() { return rng(); }
+
+  function shuffleWith(a, randFn) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(randFn() * (i + 1));
+      const t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function shuffle(a) { return shuffleWith(a, rand); }
+
+  function neighbors(i, w, h) {
+    if (i < 0 || i >= w * h) return [];
+    const x = i % w, y = Math.floor(i / w), out = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < w && ny >= 0 && ny < h) out.push(ny * w + nx);
+    }
+    return out;
+  }
+
+  // 3x3 area for training hints, including the selected cell itself.
+  function trainingArea(i, w, h) {
+    if (i < 0 || i >= w * h) return [];
+    return [i, ...neighbors(i, w, h)];
+  }
+
+  function adjFor(mineSet, w, h) {
+    const adj = Array(w * h).fill(0);
+    for (let i = 0; i < w * h; i++) {
+      if (mineSet.has(i)) continue;
+      adj[i] = neighbors(i, w, h).filter(n => mineSet.has(n)).length;
+    }
+    return adj;
+  }
+
+  // Pure board generation: result depends only on seed/dimensions/safeIdx.
+  // safeIdx guarantees a safe 3x3 but never changes which mines the seed picks
+  // outside that area — replaying a seed is fair.
+  function generateBoard(seedValue, w, h, mines, safeIdx) {
+    const total = w * h;
+    const rngLocal = rngFor(seedValue);
+    const all = shuffleWith(Array.from({ length: total }, (_, i) => i), rngLocal);
+    const mineSet = new Set(all.slice(0, Math.min(mines, total)));
+
+    const banned = new Set([safeIdx, ...neighbors(safeIdx, w, h)]);
+    const bad = [...mineSet].filter(i => banned.has(i));
+    if (bad.length) {
+      const far = all.filter(i => !banned.has(i) && !mineSet.has(i));
+      bad.forEach(i => mineSet.delete(i));
+      far.slice(0, bad.length).forEach(i => mineSet.add(i));
+    }
+
+    const safeCells = shuffleWith(
+      Array.from({ length: total }, (_, i) => i).filter(i => !mineSet.has(i)),
+      rngLocal
+    );
+    const amount = Math.min(12, Math.max(3, Math.round((total - mines) * 0.07)));
+    return {
+      mines: mineSet,
+      treasures: new Set(safeCells.slice(0, amount)),
+      adj: adjFor(mineSet, w, h)
+    };
+  }
+
+  function fmtTime(s) {
+    s = Math.max(0, Math.floor(Number(s) || 0));
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+  function fmtClock(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    const m = Math.floor(sec / 60);
+    return m + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
+  }
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+  function dateKey(d) {
+    const x = d || new Date();
+    return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+  }
+  function dailySeed(d) { return 'daily-' + dateKey(d); }
+  function dailyConfig(d) {
+    const keys = Object.keys(DIFFS);
+    return keys[xmur3('daily-' + dateKey(d))() % keys.length];
+  }
+  // The daily field is derived from the date only. A shared daily seed must
+  // match daily-YYYY-MM-DD; ordinary seeds are ignored so "День" stays fair.
+  function dailyIdentity(value, d) {
+    const s = String(value || '');
+    const m = /^daily-(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    const key = m ? `${m[1]}-${m[2]}-${m[3]}` : dateKey(d);
+    const [y, mo, day] = key.split('-').map(Number);
+    const date = new Date(y, mo - 1, day);
+    return { date: key, seed: m ? s : dailySeed(date), diff: dailyConfig(date) };
+  }
+
+  Sapper.core = {
+    DIFFS, RUN_ROUNDS, COMBO_MS, SHOP,
+    xmur3, mulberry32, rngFor, makeSeed, setSeed, getSeed, rand,
+    shuffle, shuffleWith, neighbors, trainingArea, adjFor, generateBoard,
+    fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity
+  };
+
+  // Shared preference object; modules mutate it and call Sapper.store.savePrefs().
+  Sapper.prefs = {
+    musicOn: true, musicVolume: 0.35, musicMode: 'all', musicIndex: 0,
+    soundOn: true, sfxVolume: 0.6,
+    trainMode: false, hintMode: false,
+    boardScale: 1, reduceMotion: false, colorBlind: false,
+    sideCollapsed: false
+  };
+})();
