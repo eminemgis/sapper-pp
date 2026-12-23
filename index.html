@@ -2,7 +2,8 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1117">
   <title>Сапёр+: забег и магазин</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -47,7 +48,7 @@
     </div>
   </header>
 
-  <div class="toolbar card">
+  <div class="toolbar card" id="toolbar">
     <div class="seg" id="modeSeg">
       <button data-mode="classic" class="on">Классика</button>
       <button data-mode="run">Забег</button>
@@ -58,40 +59,42 @@
       <button data-diff="hard">Сложный 30×16</button>
     </div>
     <div id="roundBadge" class="mode-badge" style="display:none">Раунд <b id="roundVal">1/10</b></div>
-    <label class="train-ctrl" title="Показывает вероятность мины для неоткрытых клеток и подсвечивает область 3×3 у курсора">
+    <label class="train-ctrl mobile-secondary" title="Показывает вероятность мины для неоткрытых клеток и подсвечивает область 3×3 у курсора">
       <input type="checkbox" id="trainToggle"> Обучение (T)
     </label>
-    <label class="train-ctrl" title="Подсказки: подсветить гарантированный ход с причиной (доп. к обучению)">
+    <label class="train-ctrl mobile-secondary" title="Подсказки: подсветить гарантированный ход с причиной (доп. к обучению)">
       <input type="checkbox" id="hintToggle"> Подсказки
     </label>
-    <div class="tool-group" title="Сид поля: вставьте сид друга и нажмите ✓. Кнопки справа — ссылка на поле и ссылка с результатом.">
+    <div class="tool-group mobile-secondary" title="Сид поля: вставьте сид друга и нажмите ✓. Кнопки справа — ссылка на поле и ссылка с результатом.">
       <input id="seedInput" type="text" spellcheck="false" aria-label="Сид поля" placeholder="Сид">
       <button id="applySeed" title="Применить сид">✓</button>
       <button id="copySeedLink" title="Скопировать ссылку на поле">🔗</button>
       <button id="copySeedResult" title="Скопировать ссылку с сидом и результатом">📋</button>
     </div>
-    <div class="tool-group" title="Доступность: масштаб поля, меньше анимаций, палитра для дальтоников">
+    <div class="tool-group mobile-secondary" title="Доступность: масштаб поля, меньше анимаций, палитра для дальтоников">
       <input id="cellScale" type="range" min="70" max="140" value="100" title="Масштаб поля">
       <span id="cellScaleLabel" class="tool-label">100%</span>
       <label class="tool-check" title="Меньше анимаций"><input type="checkbox" id="reduceMotion"> 🐢</label>
       <label class="tool-check" title="Палитра для дальтоников"><input type="checkbox" id="colorBlind"> 🎨</label>
     </div>
-    <div class="spacer"></div>
+    <div class="spacer mobile-secondary"></div>
     <button id="pauseBtn" title="Пауза (P)" style="display:none">⏸ Пауза</button>
     <button id="scanBtn" title="Сканер (S)">🔍 Сканер: <b id="scanCount">3</b></button>
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
+    <button id="flagModeBtn" title="Режим флага: касание закрытой клетки ставит или снимает флаг" aria-pressed="false">⚑ Флаг</button>
     <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
-    <button id="shareBtn" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
-    <button id="challengeBtn" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">🏁 Вызовы</button>
-    <button id="dailyBtn" title="Ежедневное испытание: одно поле на всех, свой рекорд дня">📅 Ежедневное испытание</button>
-    <span id="dailyBadge" class="mode-badge" title="Ваш лучший результат в ежедневном испытании">Рекорд дня: <b id="dailyBest">0</b></span>
-    <button id="statsBtn" title="Статистика игр (Statistics)">📊 Статистика</button>
-    <button id="achievementsBtn" title="Достижения и прогресс">🏆 Достижения</button>
-    <button id="appearanceBtn" title="Настройки внешнего вида">🎨 Внешний вид</button>
-    <button id="reviewBtn" title="Разбор последней партии" style="display:none">🔎 Разбор</button>
-    <button id="trainerBtn" title="Тренажёр на ошибках из разборов">🎯 Тренажёр</button>
-    <button id="resumeBtn" title="Продолжить незавершённый забег" style="display:none">▶ Продолжить забег</button>
-    <span class="toolbar-hint">ЛКМ — открыть · ПКМ — флаг</span>
+    <button id="toolsToggle" title="Показать дополнительные настройки" aria-expanded="false">☰ Ещё</button>
+    <button id="shareBtn" class="mobile-secondary" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
+    <button id="challengeBtn" class="mobile-secondary" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">🏁 Вызовы</button>
+    <button id="dailyBtn" class="mobile-secondary" title="Ежедневное испытание: одно поле на всех, свой рекорд дня">📅 Ежедневное испытание</button>
+    <span id="dailyBadge" class="mode-badge mobile-secondary" title="Ваш лучший результат в ежедневном испытании">Рекорд дня: <b id="dailyBest">0</b></span>
+    <button id="statsBtn" class="mobile-secondary" title="Статистика игр (Statistics)">📊 Статистика</button>
+    <button id="achievementsBtn" class="mobile-secondary" title="Достижения и прогресс">🏆 Достижения</button>
+    <button id="appearanceBtn" class="mobile-secondary" title="Настройки внешнего вида">🎨 Внешний вид</button>
+    <button id="reviewBtn" class="mobile-secondary" title="Разбор последней партии" style="display:none">🔎 Разбор</button>
+    <button id="trainerBtn" class="mobile-secondary" title="Тренажёр на ошибках из разборов">🎯 Тренажёр</button>
+    <button id="resumeBtn" class="mobile-secondary" title="Продолжить незавершённый забег" style="display:none">▶ Продолжить забег</button>
+    <span class="toolbar-hint mobile-secondary">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
 
   <div class="hud">
@@ -115,14 +118,18 @@
   </div>
 
   <div class="game-wrap">
-    <div class="board-panel card"><div id="board" role="grid" aria-label="Игровое поле"></div></div>
+    <div class="board-panel card">
+      <div id="board" role="grid" aria-label="Игровое поле"></div>
+      <div class="mobile-board-hint">Касание — открыть · удержание — флаг · поле можно прокручивать</div>
+    </div>
     <div class="side card" id="sidePanel">
       <div class="side-head">
         <h2>Как играть</h2>
         <button id="sideToggle" title="Свернуть/развернуть панель (I)">▲</button>
       </div>
       <div class="side-content">
-        <p><b>ЛКМ</b> — открыть клетку. <b>ПКМ</b> — поставить/снять флаг. Клик по уже открытой цифре с нужным числом флагов рядом открывает соседей.</p>
+        <p class="mouse-instructions"><b>ЛКМ</b> — открыть клетку. <b>ПКМ</b> — поставить/снять флаг. Клик по уже открытой цифре с нужным числом флагов рядом открывает соседей.</p>
+        <p class="touch-instructions"><b>Касание</b> — открыть клетку. <b>Удержание</b> — поставить/снять флаг. Кнопка <b>⚑ Флаг</b> переключает действие касания. Касание открытой цифры с нужным числом флагов рядом открывает соседей.</p>
         <p><b>🔍 Сканер</b> — расходник. Нажмите кнопку (или <span class="key">S</span>), затем кликните по закрытой клетке: сканер покажет, мина там или безопасно.</p>
         <p><b>🛡 Щит</b> (забег) — спасает от одной мины. Клетка обезвреживается, игра продолжается.</p>
         <p><b>❤️ Второй шанс</b> (забег) — покупается в магазине (700, 1 раз за раунд). Если подорвётесь без щита, раунд перезапустится.</p>
@@ -145,6 +152,7 @@
     <h2>Правила и механики</h2>
     <ul>
       <li><b>Цель</b> — открыть все безопасные клетки. Первый клик всегда безопасен.</li>
+      <li><b>На телефоне:</b> коснитесь клетки, чтобы открыть её, или удерживайте палец, чтобы поставить флаг. Также можно включить кнопку «⚑ Флаг». Большое поле прокручивается пальцем.</li>
       <li><b>Число</b> показывает, сколько мин в 8 соседних клетках. Пустая клетка (0) открывает соседей волной.</li>
       <li><b>Сканер (S):</b> нажмите кнопку сканера, затем кликните по закрытой клетке. Сканер покажет «мина» или «безопасно», не открывая клетку.</li>
       <li><b>Щит (забег):</b> спасает от одной мины. Мина обезвреживается, игра продолжается.</li>

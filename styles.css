@@ -287,3 +287,93 @@
     .tool-group input[type=range] { width:56px; }
     .mode-badge { padding:5px 7px; }
   }
+
+  /* Touch input and compact Android layout. Desktop rules above stay unchanged. */
+  button, .cell { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .cell { -webkit-touch-callout: none; }
+  #flagModeBtn, #toolsToggle, .mobile-board-hint, .touch-instructions { display:none; }
+  #flagModeBtn.armed { display:inline-flex; align-items:center; justify-content:center; background:#5a451b; border-color:var(--gold); box-shadow:0 0 0 2px rgba(227,179,65,.2); }
+  #board.flag-armed .cell:not(.open) { cursor:crosshair; }
+  .mobile-board-hint { padding:8px 4px 2px; color:var(--muted); font-size:11px; text-align:center; }
+
+  @media (pointer: coarse), (max-width: 760px) {
+    #flagModeBtn { display:inline-flex; align-items:center; justify-content:center; }
+    .mobile-board-hint { display:block; }
+    .mouse-instructions { display:none; }
+    .touch-instructions { display:block; }
+  }
+
+  @media (max-width: 760px) {
+    html { scrollbar-gutter:auto; }
+    body { min-height:100dvh; overflow-y:auto; }
+    .app {
+      padding:12px 10px calc(24px + env(safe-area-inset-bottom));
+      padding-left:max(10px, env(safe-area-inset-left));
+      padding-right:max(10px, env(safe-area-inset-right));
+    }
+    header { align-items:flex-start; gap:10px; margin-bottom:10px; }
+    h1 { font-size:24px; }
+    .subtitle { font-size:12px; }
+    .top-actions { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); width:100%; gap:6px; }
+    .top-actions .music-player { grid-column:1 / -1; width:100%; min-width:0; }
+    .top-actions > button { width:100%; min-height:40px; }
+    .music-player button { min-height:34px; }
+    .music-track { flex:1 1 60px; min-width:0; max-width:none; }
+    .seek { flex:1 1 100px; width:auto; min-width:80px; }
+    .vol { flex:1 1 56px; min-width:48px; }
+
+    .toolbar { align-items:center; gap:6px; margin-bottom:8px; }
+    .toolbar:not(.tools-open) .mobile-secondary { display:none !important; }
+    .toolbar .spacer { display:none; }
+    #toolsToggle { display:inline-flex; align-items:center; justify-content:center; margin-left:auto; }
+    #toolbar button { min-height:40px; }
+    #difficulty { flex:1 1 100%; }
+    #difficulty button { flex:1; min-width:0; padding-left:5px; padding-right:5px; font-size:12px; }
+    #modeSeg { flex:1; }
+    #modeSeg button { flex:1; }
+    .toolbar.tools-open .mobile-secondary { margin-left:0; }
+    .tool-group { min-height:40px; }
+    .tool-group input[type=text] { width:88px; min-height:30px; font-size:16px; }
+    .tool-group input[type=range] { width:82px; }
+    .train-ctrl { min-height:40px; }
+
+    .hud { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; margin-bottom:8px; }
+    .stat { padding:6px 7px; }
+    .stat .label { font-size:9px; letter-spacing:.3px; }
+    .stat .value { font-size:16px; overflow:hidden; text-overflow:ellipsis; }
+    .stat:last-child { grid-column:span 2; }
+    .seed-value { max-width:none; }
+    .combo-line { padding:8px 10px; margin-bottom:8px; }
+    .combo-line .hint { display:none; }
+    .game-wrap { gap:10px; }
+    .side { order:initial; padding:12px; }
+    .board-panel { padding:6px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; }
+
+    .overlay {
+      padding:12px;
+      padding-top:max(12px, env(safe-area-inset-top));
+      padding-bottom:max(12px, env(safe-area-inset-bottom));
+    }
+    .modal { padding:16px; max-height:calc(100dvh - 24px); }
+    .modal h2 { font-size:20px; }
+    .modal .close-row button { flex:1 1 auto; min-height:40px; }
+    #statsBody { overflow-x:auto; }
+    .stats-table { min-width:560px; }
+    .daily-calendar { grid-template-columns:repeat(7, minmax(34px, 1fr)); gap:3px; }
+    .daily-day { min-height:56px; }
+    .recent-game { flex-wrap:wrap; }
+    .recent-game > div { flex:1 1 160px; }
+    .achievement-toasts { right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); max-width:calc(100vw - 20px); }
+  }
+
+  @media (max-width: 380px) {
+    .app { padding-left:8px; padding-right:8px; }
+    h1 { font-size:22px; }
+    .toolbar { padding:6px; }
+    #toolbar button { font-size:12px; }
+    .hud { gap:4px; }
+    .stat { padding:5px; }
+    .stat .value { font-size:15px; }
+    .music-track { display:none; }
+    .time-label { min-width:66px; }
+  }
