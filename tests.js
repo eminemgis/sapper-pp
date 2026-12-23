@@ -105,6 +105,31 @@
     eq(probs[3], 0, 'all mines already accounted for');
   });
 
+  test('детерминированный выбор из списка', () => {
+    const list = [1, 2, 3, 4, 5];
+    const a = C.rngFor('choice-test'), b = C.rngFor('choice-test');
+    const x = Array.from({ length: 20 }, () => C.choice(list, a));
+    const y = Array.from({ length: 20 }, () => C.choice(list, b));
+    eq(JSON.stringify(x), JSON.stringify(y));
+  });
+
+  test('разбор партии: показывает упущенный безопасный ход', () => {
+    const board = { mines: new Set([3]), adj: [0, 0, 1, 0] };
+    const review = V.reviewMistake({
+      board, w: 4, h: 1, mines: 1,
+      history: [
+        { k: 'open', i: 0, opened: [0] },
+        { k: 'open', i: 2, opened: [2] },
+        { k: 'open', i: 3, fatal: 3 }
+      ],
+      fatalIdx: 3
+    });
+    ok(review, 'review must exist');
+    eq(review.prob, 1, 'fatal cell was a guaranteed mine');
+    eq(review.move, 3);
+    ok(review.hint && review.hint.kind === 'safe' && review.hint.index === 1, 'safe cell 1 was available');
+  });
+
   test('подсказка: цифра с известными минами → безопасная клетка', () => {
     const cells = [
       { open: true,  mine: false, adj: 1, flag: false, defused: false, scan: '' },
@@ -164,7 +189,7 @@
     ok(bad.has(0) && bad.has(1) && bad.has(2), 'number and both flags must be highlighted');
   });
 
-  test('ежедневный челлендж: сид и сложность зависят только от даты', () => {
+  test('ежедневное испытание: сид и сложность зависят только от даты', () => {
     const d = new Date(2026, 0, 21);
     eq(C.dailySeed(d), 'daily-2026-01-21');
     eq(C.dailySeed(d), C.dailySeed(new Date(2026, 0, 21)));
@@ -173,7 +198,7 @@
     eq(C.dailyConfig(d), C.dailyConfig(new Date(2026, 0, 21)));
   });
 
-  test('ежедневный челлендж: обычный сид не заменяет сид дня', () => {
+  test('ежедневное испытание: обычный сид не заменяет сид дня', () => {
     const d = new Date(2026, 0, 21);
     const a = C.dailyIdentity('some-random-seed', d);
     eq(a.date, '2026-01-21');
@@ -193,7 +218,7 @@
     eq(s.classic.easy.bestScore, 200); eq(s.classic.easy.bestTime, 30);
   });
 
-  test('ежедневный челлендж не портит статистику классики', () => {
+  test('ежедневное испытание не портит статистику классики', () => {
     const s = S.emptyStats();
     S.submitDaily(s, { won: true, diff: 'easy', score: 250, time: 35, dateKey: '2026-01-21' });
     eq(s.games, 1); eq(s.wins, 1); eq(s.currentStreak, 1);
@@ -216,6 +241,77 @@
     d = S.updateDailyState(d, '2026-01-24', false, 0);
     eq(d.streak, 0, 'loss resets streak');
     eq(d.bestStreak, 2);
+  });
+
+  test('ежедневные медали: золото за идеальную победу', () => {
+    let st = { dates: {}, streak: 0, bestStreak: 0, lastDate: '' };
+    st = S.updateDailyState(st, '2026-01-01', true, 100, 60, false);
+    eq(st.dates['2026-01-01'].medal, 'silver');
+    st = S.updateDailyState(st, '2026-01-01', true, 200, 50, true);
+    eq(st.dates['2026-01-01'].medal, 'gold');
+    eq(st.dates['2026-01-01'].perfect, true);
+    eq(st.dates['2026-01-01'].bestTime, 50);
+  });
+
+  test('история партий: последние 10, новые сверху', () => {
+    localStorage.removeItem('sapper-plus-recent-games');
+    for (let i = 0; i < 12; i++) S.addRecentGame({ seed: 's' + i, mode: 'classic', diff: 'easy', won: i % 2 === 0, score: i, time: i });
+    const list = S.getRecentGames();
+    eq(list.length, 10);
+    eq(list[0].seed, 's11');
+    eq(list[9].seed, 's2');
+    localStorage.removeItem('sapper-plus-recent-games');
+  });
+
+  test('статистика: мета-прогресс для достижений', () => {
+    const st = S.emptyStats();
+    S.recordGame(st, { won: true, mode: 'classic', diff: 'easy', score: 100, time: 30, treasures: 3, scansUsed: 0, safeOpensUsed: 1, minesDefused: 2, maxCombo: 8, perfect: true });
+    eq(st.meta.treasures, 3);
+    eq(st.meta.perfectWins, 1);
+    eq(st.meta.noScannerWins, 1);
+    eq(st.meta.maxCombo, 8);
+  });
+
+  test('достижения: открываются один раз и открывают темы', () => {
+    const st = S.emptyStats();
+    st.wins = 1;
+    st.meta.maxCombo = 8;
+    const first = S.evaluateAchievements(st);
+    ok(first.some(a => a.id === 'first_win'));
+    ok(first.some(a => a.id === 'combo_8'));
+    eq(S.evaluateAchievements(st).length, 0);
+    eq(S.isThemeUnlocked('emerald', st), true);
+    eq(S.isThemeUnlocked('gold', st), false);
+  });
+
+  test('тренажёр: сохраняет и удаляет позиции', () => {
+    localStorage.removeItem('sapper-plus-trainer');
+    S.saveTrainerItem({ id: 't1', seed: 's1', mode: 'classic', diff: 'easy', fatalIdx: 0, move: 1, cells: [] });
+    S.saveTrainerItem({ id: 't2', seed: 's2', mode: 'classic', diff: 'easy', fatalIdx: 1, move: 2, cells: [] });
+    let items = S.getTrainerItems();
+    eq(items.length, 2);
+    eq(items[0].id, 't2');
+    S.removeTrainerItem('t2');
+    items = S.getTrainerItems();
+    eq(items.length, 1);
+    eq(items[0].id, 't1');
+    S.clearTrainer();
+    eq(S.getTrainerItems().length, 0);
+  });
+
+  test('вызовы по сиду: сравнение и сохранение лучшего результата', () => {
+    localStorage.removeItem('sapper-plus-challenges');
+    const meta = { seed: 'abc', mode: 'classic', diff: 'easy', dateKey: '' };
+    S.saveChallenge({ ...meta, challenger: { won: true, score: 500, time: 50 } });
+    S.saveChallenge({ ...meta, mine: { won: true, score: 300, time: 60 } });
+    let c = S.getChallenges()[0];
+    eq(c.challenger.score, 500);
+    eq(c.mine.score, 300);
+    eq(S.compareChallengeResult(c.mine, c.challenger) < 0, true);
+    S.saveChallenge({ ...meta, mine: { won: true, score: 700, time: 40 } });
+    c = S.getChallenges()[0];
+    eq(c.mine.score, 700);
+    eq(S.compareChallengeResult(c.mine, c.challenger) > 0, true);
   });
 
   test('сохранение забега: запись и восстановление', () => {

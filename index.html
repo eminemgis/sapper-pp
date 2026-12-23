@@ -82,9 +82,14 @@
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
     <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
     <button id="shareBtn" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
-    <button id="dailyBtn" title="Ежедневный челлендж: одно поле на всех, свой рекорд дня">📅 День</button>
-    <span id="dailyBadge" class="mode-badge" title="Ваш лучший результат в ежедневном челлендже">Рекорд дня: <b id="dailyBest">0</b></span>
+    <button id="challengeBtn" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">🏁 Вызовы</button>
+    <button id="dailyBtn" title="Ежедневное испытание: одно поле на всех, свой рекорд дня">📅 Ежедневное испытание</button>
+    <span id="dailyBadge" class="mode-badge" title="Ваш лучший результат в ежедневном испытании">Рекорд дня: <b id="dailyBest">0</b></span>
     <button id="statsBtn" title="Статистика игр (Statistics)">📊 Статистика</button>
+    <button id="achievementsBtn" title="Достижения и прогресс">🏆 Достижения</button>
+    <button id="appearanceBtn" title="Настройки внешнего вида">🎨 Внешний вид</button>
+    <button id="reviewBtn" title="Разбор последней партии" style="display:none">🔎 Разбор</button>
+    <button id="trainerBtn" title="Тренажёр на ошибках из разборов">🎯 Тренажёр</button>
     <button id="resumeBtn" title="Продолжить незавершённый забег" style="display:none">▶ Продолжить забег</button>
     <span class="toolbar-hint">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
@@ -203,6 +208,8 @@
     <p id="resultDetail"></p>
     <div class="close-row">
       <button id="resultClose">Закрыть</button>
+      <button id="resultReplay">↻ Тот же сид</button>
+      <button id="resultChallenge">🏁 Скопировать вызов</button>
       <button class="primary" id="resultRestart">Новый забег</button>
     </div>
   </div>
@@ -212,7 +219,47 @@
   <div class="modal card">
     <h2>📊 Статистика</h2>
     <div id="statsBody"></div>
-    <div class="close-row"><button class="primary" id="statsClose">Закрыть</button></div>
+    <div class="close-row"><button class="primary" id="statsClose">Закрыть</button><button id="shareCardBtn">📸 Карточка результата</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="achievementsOverlay">
+  <div class="modal card">
+    <h2>🏆 Достижения</h2>
+    <div id="achievementsBody"></div>
+    <div class="close-row"><button class="primary" id="achievementsClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="appearanceOverlay">
+  <div class="modal card">
+    <h2>🎨 Настройки внешнего вида</h2>
+    <div id="appearanceBody"></div>
+    <div class="close-row"><button class="primary" id="appearanceClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="challengeOverlay">
+  <div class="modal card">
+    <h2>🏁 Вызовы по сиду</h2>
+    <div id="challengeBody"></div>
+    <div class="close-row"><button class="primary" id="challengeClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="reviewOverlay">
+  <div class="modal card">
+    <h2>🔎 Разбор партии</h2>
+    <div id="reviewBody"></div>
+    <div class="close-row"><button id="reviewReplay">↻ Переиграть этот сид</button><button class="primary" id="reviewClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="trainerOverlay">
+  <div class="modal card">
+    <h2>🎯 Тренажёр из разборов</h2>
+    <div id="trainerBody"></div>
+    <div class="close-row"><button id="trainerClear">Очистить</button><button class="primary" id="trainerClose">Закрыть</button></div>
   </div>
 </div>
 

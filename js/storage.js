@@ -38,6 +38,8 @@
     p.reduceMotion = get('reduce-motion', '0') === '1';
     p.colorBlind = get('color-blind', '0') === '1';
     p.sideCollapsed = get('side-collapsed', '0') === '1';
+    const theme = get('theme', 'default');
+    p.theme = C.THEMES[theme] ? theme : 'default';
     return p;
   }
   function savePrefs() {
@@ -54,6 +56,7 @@
     set('reduce-motion', p.reduceMotion ? '1' : '0');
     set('color-blind', p.colorBlind ? '1' : '0');
     set('side-collapsed', p.sideCollapsed ? '1' : '0');
+    set('theme', p.theme || 'default');
   }
 
   function bestKey(mode, diff) {
@@ -70,7 +73,9 @@
       games: 0, wins: 0, currentStreak: 0, bestStreak: 0,
       classic: { easy: emptyClassic(), mid: emptyClassic(), hard: emptyClassic() },
       run: { games: 0, wins: 0, bestScore: 0, bestRound: 0 },
-      daily: { dates: {}, streak: 0, bestStreak: 0, lastDate: '' }
+      daily: { dates: {}, streak: 0, bestStreak: 0, lastDate: '' },
+      meta: { treasures: 0, scans: 0, safeOpens: 0, minesDefused: 0, perfectWins: 0, noScannerWins: 0, maxCombo: 1 },
+      achievements: {}
     };
   }
   function loadStats() {
@@ -100,11 +105,41 @@
       bestStreak: Number(s.daily && s.daily.bestStreak) || 0,
       lastDate: (s.daily && s.daily.lastDate) || ''
     };
+    const m = s.meta || {};
+    base.meta = {
+      treasures: Number(m.treasures) || 0,
+      scans: Number(m.scans) || 0,
+      safeOpens: Number(m.safeOpens) || 0,
+      minesDefused: Number(m.minesDefused) || 0,
+      perfectWins: Number(m.perfectWins) || 0,
+      noScannerWins: Number(m.noScannerWins) || 0,
+      maxCombo: Math.max(1, Number(m.maxCombo) || 1)
+    };
+    base.achievements = (s.achievements && typeof s.achievements === 'object') ? s.achievements : {};
     return base;
   }
   function saveStats(s) { setJSON('stats', s); }
 
-  // rec: { won, mode: 'classic'|'run'|'daily', diff, score, time, round }
+  function evaluateAchievements(stats) {
+    if (!stats.achievements || typeof stats.achievements !== 'object') stats.achievements = {};
+    const newly = [];
+    C.ACHIEVEMENTS.forEach(a => {
+      if (stats.achievements[a.id]) return;
+      if (a.value(stats) >= a.goal) {
+        stats.achievements[a.id] = Date.now();
+        newly.push(a);
+      }
+    });
+    return newly;
+  }
+  function isThemeUnlocked(themeId, stats) {
+    const theme = C.THEMES[themeId];
+    if (!theme) return false;
+    if (!theme.unlock) return true;
+    return !!(stats && stats.achievements && stats.achievements[theme.unlock]);
+  }
+
+  // rec: { won, mode: 'classic'|'run'|'daily', diff, score, time, round, treasures, scansUsed, safeOpensUsed, minesDefused, maxCombo, perfect }
   function recordGame(stats, rec) {
     stats.games++;
     if (rec.won) {
@@ -114,6 +149,13 @@
     } else {
       stats.currentStreak = 0;
     }
+    stats.meta.treasures += Number(rec.treasures) || 0;
+    stats.meta.scans += Number(rec.scansUsed) || 0;
+    stats.meta.safeOpens += Number(rec.safeOpensUsed) || 0;
+    stats.meta.minesDefused += Number(rec.minesDefused) || 0;
+    stats.meta.maxCombo = Math.max(stats.meta.maxCombo, Number(rec.maxCombo) || 1);
+    if (rec.won && rec.perfect) stats.meta.perfectWins++;
+    if (rec.won && (Number(rec.scansUsed) || 0) === 0) stats.meta.noScannerWins++;
     if (rec.mode === 'daily') {
       // Daily challenge has its own day table; don't inflate classic stats.
       return stats;
@@ -144,7 +186,7 @@
     return C.dateKey(d);
   }
   // Pure daily streak update — easy to regression-test.
-  function updateDailyState(state, key, won, score) {
+  function updateDailyState(state, key, won, score, time, perfect) {
     const next = {
       dates: Object.assign({}, state.dates || {}),
       streak: Number(state.streak) || 0,
@@ -152,10 +194,16 @@
       lastDate: state.lastDate || ''
     };
     const prev = next.dates[key] || { games: 0, wins: 0, bestScore: 0 };
+    const prevBest = Number(prev.bestTime) || 0;
+    const newTime = Number(time) || 0;
+    const bestTime = won ? (prevBest > 0 ? Math.min(prevBest, newTime) : newTime) : prevBest;
     next.dates[key] = {
       games: prev.games + 1,
       wins: prev.wins + (won ? 1 : 0),
-      bestScore: Math.max(prev.bestScore || 0, Number(score) || 0)
+      bestScore: Math.max(prev.bestScore || 0, Number(score) || 0),
+      bestTime,
+      medal: won ? ((perfect || prev.medal === 'gold') ? 'gold' : 'silver') : (prev.medal || ''),
+      perfect: !!(prev.perfect || (won && perfect))
     };
     if (won) {
       if (next.lastDate === key) { /* same day: keep streak */ }
@@ -171,11 +219,23 @@
   }
   function submitDaily(stats, rec) {
     const key = rec.dateKey || C.dateKey();
-    stats.daily = updateDailyState(stats.daily, key, !!rec.won, rec.score);
+    stats.daily = updateDailyState(stats.daily, key, !!rec.won, rec.score, rec.time, rec.perfect);
     return recordGame(stats, { won: rec.won, mode: 'daily', diff: rec.diff, score: rec.score, time: rec.time, round: 1 });
   }
   function getDailyRecord(key) {
     return (loadStats().daily.dates[key || C.dateKey()]) || { games: 0, wins: 0, bestScore: 0 };
+  }
+
+  function addRecentGame(rec) {
+    const list = getJSON('recent-games', []);
+    const next = [Object.assign({ at: Date.now() }, rec)].concat(Array.isArray(list) ? list : []);
+    while (next.length > 10) next.pop();
+    setJSON('recent-games', next);
+    return next;
+  }
+  function getRecentGames() {
+    const list = getJSON('recent-games', []);
+    return Array.isArray(list) ? list : [];
   }
 
   const RUN_KEY = 'run-snapshot';
@@ -197,12 +257,77 @@
     } catch (_) {}
   }
 
+  const TRAIN_KEY = 'trainer';
+  function getTrainerItems() {
+    const list = getJSON(TRAIN_KEY, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function saveTrainerItem(item) {
+    const list = getTrainerItems();
+    const entry = Object.assign({ id: String(Date.now()) + Math.random().toString(16).slice(2), at: Date.now() }, item);
+    list.unshift(entry);
+    while (list.length > 20) list.pop();
+    setJSON(TRAIN_KEY, list);
+    return entry;
+  }
+  function removeTrainerItem(id) {
+    const list = getTrainerItems().filter(x => x.id !== id);
+    setJSON(TRAIN_KEY, list);
+    return list;
+  }
+  function clearTrainer() { setJSON(TRAIN_KEY, []); }
+
+  const CHALLENGE_KEY = 'challenges';
+  function challengeId(c) {
+    return [c.mode || 'classic', c.diff || 'easy', c.seed || '', c.daily ? (c.dateKey || '') : ''].join('|');
+  }
+  function getChallenges() {
+    const list = getJSON(CHALLENGE_KEY, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function saveChallenge(record) {
+    const list = getChallenges();
+    const id = challengeId(record);
+    const prev = list.find(x => x.id === id) || null;
+    const next = Object.assign({ id, at: Date.now() }, prev || {}, record, { id, at: Date.now() });
+    // keep best challenger score and best mine
+    if (prev && prev.challenger) {
+      next.challenger = Object.assign({}, prev.challenger, record.challenger || {});
+    }
+    if (prev && prev.mine) {
+      const better = compareChallengeResult(record.mine, prev.mine) >= 0;
+      next.mine = better ? Object.assign({}, prev.mine, record.mine) : prev.mine;
+    }
+    const out = [next].concat(list.filter(x => x.id !== id));
+    while (out.length > 30) out.pop();
+    setJSON(CHALLENGE_KEY, out);
+    return next;
+  }
+  function compareChallengeResult(a, b) {
+    if (!a && !b) return 0;
+    if (!a) return -1;
+    if (!b) return 1;
+    const aw = a.won ? 1 : 0;
+    const bw = b.won ? 1 : 0;
+    if (aw !== bw) return aw - bw;
+    const as = Number(a.score) || 0;
+    const bs = Number(b.score) || 0;
+    if (as !== bs) return as - bs;
+    const at = Number(a.time) || 0;
+    const bt = Number(b.time) || 0;
+    if (at !== bt) return bt - at; // smaller time better
+    return 0;
+  }
+
   Sapper.store = {
     get, set, getJSON, setJSON,
     loadPrefs, savePrefs,
     getBest, setBest, getRunBest, setRunBest,
-    emptyStats, loadStats, saveStats, recordGame,
+    emptyStats, loadStats, saveStats, recordGame, evaluateAchievements, isThemeUnlocked,
     updateDailyState, submitDaily, getDailyRecord,
-    saveRun, loadRun, clearRun
+    addRecentGame, getRecentGames,
+    saveRun, loadRun, clearRun,
+    getTrainerItems, saveTrainerItem, removeTrainerItem, clearTrainer,
+    getChallenges, saveChallenge, compareChallengeResult, challengeId
   };
 })();
