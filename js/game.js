@@ -39,6 +39,8 @@
   let history = [], reviewData = null;
   let lastResult = null;
   let boardVersion = 0, lastTrainKey = '';
+  let flagMode = false;
+  let touchPress = null, suppressClickIdx = -1, suppressClickUntil = 0, touchContextUntil = 0;
 
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
 
@@ -87,13 +89,69 @@
     const avail = Math.max(240, panel.clientWidth - pad - 4);
     const gap = 2;
     const maxByWidth = Math.floor((avail - gap * (cfg.w - 1)) / cfg.w);
-    const size = Math.max(18, Math.min(Math.round(cfg.cell * p.boardScale), maxByWidth));
+    const desired = Math.round(cfg.cell * p.boardScale);
+    const mobile = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
+    // Keep touch targets usable: medium and large fields may scroll instead of
+    // shrinking cells to 10–18 px. The scale slider can also zoom past the fit.
+    const size = mobile
+      ? (p.boardScale > 1 ? desired : Math.max(24, Math.min(desired, maxByWidth)))
+      : Math.max(18, Math.min(desired, maxByWidth));
     boardEl.style.setProperty('--cell', size + 'px');
+  }
+
+  function cancelTouchPress() {
+    if (!touchPress) return;
+    clearTimeout(touchPress.timer);
+    touchPress = null;
+  }
+
+  function bindCellInput(el, i) {
+    el.addEventListener('click', e => {
+      if (suppressClickIdx === i && Date.now() < suppressClickUntil) {
+        suppressClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      onLeft(i);
+    });
+    el.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      const fromTouch = e.pointerType === 'touch' || e.pointerType === 'pen' ||
+        !!(e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents);
+      // Android emits contextmenu for the same long press handled below.
+      if (fromTouch || Date.now() < touchContextUntil) return;
+      onRight(i);
+    });
+    el.addEventListener('pointerdown', e => {
+      if ((e.pointerType !== 'touch' && e.pointerType !== 'pen') || e.button !== 0) return;
+      cancelTouchPress();
+      if (!e.isPrimary) return;
+      touchContextUntil = Date.now() + 1400;
+      const press = {
+        i, pointerId: e.pointerId, x: e.clientX, y: e.clientY,
+        long: false, timer: 0
+      };
+      press.timer = setTimeout(() => {
+        if (touchPress !== press) return;
+        press.long = true;
+        suppressClickIdx = i;
+        suppressClickUntil = Date.now() + 1200;
+        touchContextUntil = Date.now() + 1200;
+        if (!ended && !paused && cells[i] && !cells[i].open) {
+          onRight(i);
+          setStatus(cells[i].flag ? '⚑ Флаг поставлен.' : 'Флаг снят.');
+          if (navigator.vibrate) navigator.vibrate(20);
+        }
+      }, 480);
+      touchPress = press;
+    });
   }
 
   function initRound(restore) {
     cfg = currentRoundCfg();
     clearInterval(timerId); timerId = null;
+    cancelTouchPress();
     boardEl.innerHTML = '';
     boardEl.style.gridTemplateColumns = `repeat(${cfg.w}, var(--cell))`;
     boardEl.style.setProperty('--cell', cfg.cell + 'px');
@@ -128,8 +186,7 @@
       el.className = 'cell';
       el.dataset.i = i;
       el.setAttribute('role', 'gridcell');
-      el.addEventListener('click', () => onLeft(i));
-      el.addEventListener('contextmenu', e => { e.preventDefault(); onRight(i); });
+      bindCellInput(el, i);
       el.addEventListener('mouseenter', () => setCursor(i));
       boardEl.appendChild(el);
       const c = { mine: false, open: false, flag: false, adj: 0, scan: '', treasure: false, defused: false, el };
@@ -423,8 +480,13 @@
     setCursor(i);
     if (scanArmed) { scan(i, { fromArmed: true }); return; }
     const c = cells[i];
+    if (flagMode && !c.open) {
+      onRight(i);
+      setStatus(c.flag ? '⚑ Флаг поставлен.' : 'Флаг снят.');
+      return;
+    }
     if (c.open) { chord(i); return; }
-    if (c.flag) { setStatus('Снимите флаг (ПКМ), чтобы открыть клетку.'); return; }
+    if (c.flag) { setStatus('Снимите флаг (ПКМ или кнопкой «Флаг»), чтобы открыть клетку.'); return; }
     if (!started) { generate(i); started = true; startTimer(); }
     if (c.mine) {
       const haveShield = (mode === 'run' ? runShields : shields) > 0;
@@ -559,8 +621,16 @@
     });
   }
 
+  function setFlagMode(v) {
+    flagMode = !!v;
+    if (flagMode && scanArmed) setScanArmed(false);
+    $('flagModeBtn').classList.toggle('armed', flagMode);
+    $('flagModeBtn').setAttribute('aria-pressed', String(flagMode));
+    boardEl.classList.toggle('flag-armed', flagMode);
+  }
   function setScanArmed(v) {
     scanArmed = !!v;
+    if (scanArmed && flagMode) setFlagMode(false);
     $('scanBtn').classList.toggle('armed', scanArmed);
     boardEl.classList.toggle('scan-armed', scanArmed);
     if (scanArmed) setStatus('Режим сканера: кликните по закрытой клетке (повторно — отмена).');
@@ -1590,8 +1660,31 @@
     else if (['1', '2', '3'].includes(e.key) && mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
   });
 
+  boardEl.addEventListener('pointermove', e => {
+    if (!touchPress || touchPress.pointerId !== e.pointerId) return;
+    if (Math.hypot(e.clientX - touchPress.x, e.clientY - touchPress.y) > 12) cancelTouchPress();
+  });
+  boardEl.addEventListener('pointerup', e => {
+    if (!touchPress || touchPress.pointerId !== e.pointerId) return;
+    if (touchPress.long) suppressClickUntil = Date.now() + 500;
+    cancelTouchPress();
+  });
+  boardEl.addEventListener('pointercancel', cancelTouchPress);
+
   // Suppress native context menu on board gaps, outline edges and paused overlay.
   boardEl.addEventListener('contextmenu', e => e.preventDefault());
+  $('flagModeBtn').addEventListener('click', () => {
+    setFlagMode(!flagMode);
+    setStatus(flagMode
+      ? '⚑ Режим флага: касание закрытой клетки ставит или снимает флаг.'
+      : 'Режим флага выключен: касание открывает клетку.');
+  });
+  $('toolsToggle').addEventListener('click', () => {
+    const open = $('toolbar').classList.toggle('tools-open');
+    $('toolsToggle').textContent = open ? '☰ Скрыть' : '☰ Ещё';
+    $('toolsToggle').title = open ? 'Скрыть дополнительные настройки' : 'Показать дополнительные настройки';
+    $('toolsToggle').setAttribute('aria-expanded', String(open));
+  });
   $('scanBtn').addEventListener('mousedown', e => e.preventDefault());
   $('scanBtn').addEventListener('click', e => {
     e.preventDefault();
