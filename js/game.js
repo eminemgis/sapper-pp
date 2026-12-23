@@ -142,7 +142,7 @@
 
     syncModeUI();
     document.querySelectorAll('#difficulty button').forEach(b => b.classList.toggle('on', b.dataset.diff === diffKey));
-    const label = mode === 'run' ? `Раунд ${runRound + 1}/10` : (isDaily ? `Ежедневный челлендж ${dailyDate}` : cfg.name);
+    const label = mode === 'run' ? `Раунд ${runRound + 1}/10` : (isDaily ? `Ежедневное испытание ${dailyDate}` : cfg.name);
     setStatus(`${label}: поле ${cfg.w}×${cfg.h}, мин ${cfg.mines}. ${mode === 'run' ? 'Очки идут в банк. Поражение без щита — конец забега.' : 'Первый клик безопасен.'}`);
     updateHud();
     setCursor(restore ? (restore.cursor || 0) : Math.floor((cfg.w * cfg.h) / 2));
@@ -210,6 +210,9 @@
     $('shopOverlay').classList.remove('show');
     $('resultOverlay').classList.remove('show');
     $('reviewOverlay').classList.remove('show');
+    $('achievementsOverlay').classList.remove('show');
+    $('appearanceOverlay').classList.remove('show');
+    $('trainerOverlay').classList.remove('show');
   }
 
   function generate(safeIdx) {
@@ -632,6 +635,25 @@
     };
   }
 
+  function saveTrainerFromReview() {
+    if (!reviewData || reviewData.fatalIdx == null) return null;
+    const r = reviewData;
+    return S.saveTrainerItem({
+      seed: isDaily ? dailySeed() : seed,
+      mode: isDaily ? 'daily' : mode,
+      diff: diffKey,
+      dateKey: isDaily ? dailyDate : '',
+      round: mode === 'run' ? runRound + 1 : 0,
+      w: cfg.w, h: cfg.h, mines: cfg.mines,
+      fatalIdx: r.fatalIdx,
+      move: r.move,
+      prob: r.prob,
+      exact: r.exact,
+      hint: r.hint || null,
+      cells: (r.state || []).map(c => ({ open: !!c.open, flag: !!c.flag, mine: !!c.mine, defused: !!c.defused, scan: c.scan || '', count: c.count || 0 }))
+    });
+  }
+
   function lose(idx) {
     ended = true;
     clearInterval(timerId);
@@ -661,7 +683,8 @@
     const board = C.generateBoard(seed, cfg.w, cfg.h, cfg.mines, firstOpen ? firstOpen.i : undefined);
     reviewData = V.reviewMistake({ board, w: cfg.w, h: cfg.h, mines: cfg.mines, history, fatalIdx: idx });
     $('reviewBtn').style.display = reviewData ? '' : 'none';
-    const tip = reviewData && reviewData.hint ? ' Нажмите «🔎 Разбор», чтобы увидеть упущенный ход.' : '';
+    if (reviewData && reviewData.fatalIdx != null) saveTrainerFromReview();
+    const tip = reviewData && reviewData.hint ? ' Нажмите «🔎 Разбор» или «Тренажёр», чтобы разобрать упущенный ход.' : '';
     recordFinish(false);
     if (mode === 'run') {
       persistInventoryFromRound();
@@ -832,7 +855,7 @@
 
   // ---------- Share / pause ----------
   function currentResultText() {
-    const where = isDaily ? `челлендж ${dailyDate}` :
+    const where = isDaily ? `испытание ${dailyDate}` :
       (mode === 'run' ? `забег, раунд ${runRound + 1}/10` : `классика ${DIFFS[diffKey].name}`);
     if (!started) return `${where}: не начинал`;
     if (ended) return `${where}: ${mode === 'run' ? runScore : score} очков за ${C.fmtTime(elapsed)}`;
@@ -895,7 +918,7 @@
     ctx.fillStyle = '#e6edf3'; ctx.font = '700 64px "Segoe UI", Arial';
     ctx.fillText(String(rec.score) + ' очков', 540, 580);
     ctx.fillStyle = '#8b949e'; ctx.font = '32px "Segoe UI", Arial';
-    const label = rec.dateKey ? `Ежедневный челлендж ${rec.dateKey}` :
+    const label = rec.dateKey ? `Ежедневное испытание ${rec.dateKey}` :
       (rec.mode === 'run' ? `Забег · раунд ${rec.round || 1}` : 'Классика');
     ctx.fillText(label, 540, 650);
     ctx.fillText('Время: ' + C.fmtTime(rec.time), 540, 705);
@@ -1108,7 +1131,7 @@
       <p>Ежедневная серия: <b>${s.daily.streak}</b> (лучшая ${s.daily.bestStreak}) · рекорд дня: <b>${dailyRec.bestScore}</b></p>`;
 
     const calTitle = document.createElement('h3');
-    calTitle.textContent = 'Ежедневный челлендж — последние 14 дней';
+    calTitle.textContent = 'Ежедневное испытание — последние 14 дней';
     const cal = document.createElement('div');
     cal.className = 'daily-calendar';
     const today = new Date();
@@ -1153,33 +1176,46 @@
       body.appendChild(list);
     }
 
+    $('statsOverlay').classList.add('show');
+  }
+
+  function openAchievements() {
+    const s = S.loadStats();
     const unlocked = s.achievements || {};
     const done = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
-    const achTitle = document.createElement('h3');
-    achTitle.textContent = `Достижения: ${done}/${ACHIEVEMENTS.length}`;
-    const achBar = document.createElement('div');
-    achBar.className = 'achievement-progress';
-    const achFill = document.createElement('div');
-    achFill.style.width = (ACHIEVEMENTS.length ? Math.round(done / ACHIEVEMENTS.length * 100) : 0) + '%';
-    achBar.appendChild(achFill);
-    const achGrid = document.createElement('div');
-    achGrid.className = 'achievement-grid';
+    const body = $('achievementsBody');
+    body.textContent = '';
+    const title = document.createElement('h3');
+    title.textContent = `Открыто ${done} из ${ACHIEVEMENTS.length}`;
+    const bar = document.createElement('div');
+    bar.className = 'achievement-progress';
+    const fill = document.createElement('div');
+    fill.style.width = (ACHIEVEMENTS.length ? Math.round(done / ACHIEVEMENTS.length * 100) : 0) + '%';
+    bar.appendChild(fill);
+    const grid = document.createElement('div');
+    grid.className = 'achievement-grid';
     ACHIEVEMENTS.forEach(a => {
       const isUnlocked = !!unlocked[a.id];
       const current = Math.min(a.goal, Math.max(0, Number(a.value(s)) || 0));
       const card = document.createElement('div');
       card.className = 'achievement-card' + (isUnlocked ? ' unlocked' : '');
       card.innerHTML = `<span class="achievement-icon">${a.icon}</span><div><b>${a.name}</b><p>${a.desc}</p><small>${isUnlocked ? 'Получено' : current + ' / ' + a.goal}</small></div>`;
-      achGrid.appendChild(card);
+      grid.appendChild(card);
     });
-    body.appendChild(achTitle);
-    body.appendChild(achBar);
-    body.appendChild(achGrid);
+    body.appendChild(title);
+    body.appendChild(bar);
+    body.appendChild(grid);
+    $('achievementsOverlay').classList.add('show');
+  }
 
-    const themeTitle = document.createElement('h3');
-    themeTitle.textContent = 'Оформление поля';
-    const themeGrid = document.createElement('div');
-    themeGrid.className = 'theme-grid';
+  function openAppearance() {
+    const s = S.loadStats();
+    const body = $('appearanceBody');
+    body.textContent = '';
+    const title = document.createElement('h3');
+    title.textContent = 'Тема поля';
+    const grid = document.createElement('div');
+    grid.className = 'theme-grid';
     Object.entries(THEMES).forEach(([id, theme]) => {
       const isUnlocked = S.isThemeUnlocked(id, s);
       const btn = document.createElement('button');
@@ -1193,13 +1229,131 @@
         p.theme = id;
         S.savePrefs();
         applyTheme();
-        openStats();
+        openAppearance();
       });
-      themeGrid.appendChild(btn);
+      grid.appendChild(btn);
     });
-    body.appendChild(themeTitle);
-    body.appendChild(themeGrid);
-    $('statsOverlay').classList.add('show');
+    body.appendChild(title);
+    body.appendChild(grid);
+    const note = document.createElement('p');
+    note.textContent = 'Новые темы открываются за достижения. Масштаб поля, палитра для дальтоников и уменьшение анимаций находятся на верхней панели.';
+    body.appendChild(note);
+    $('appearanceOverlay').classList.add('show');
+  }
+
+  function renderTrainerPuzzle(item) {
+    const body = $('trainerBody');
+    body.textContent = '';
+    const h = document.createElement('h3');
+    h.textContent = 'Мини-задача';
+    body.appendChild(h);
+    const info = document.createElement('p');
+    const coord = i => `стр. ${Math.floor(i / item.w) + 1}, стлб. ${(i % item.w) + 1}`;
+    const hint = item.hint;
+    info.textContent = hint
+      ? `Найдите гарантированный ход: ${hint.kind === 'safe' ? 'безопасную клетку' : 'мину'}. Подсказка: ${hint.reason}.`
+      : `Гарантированного хода не было. Выберите клетку, которую стоило открыть: ошибка была в ${coord(item.fatalIdx)} (риск ${item.prob == null ? 'неизвестен' : (item.exact ? '' : '≈') + Math.round(item.prob * 100) + '%'}).`;
+    body.appendChild(info);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'review-board-wrap';
+    const grid = document.createElement('div');
+    grid.className = 'review-board';
+    grid.style.gridTemplateColumns = `repeat(${item.w}, 20px)`;
+    const result = document.createElement('p');
+    result.className = 'trainer-result';
+    let solved = false;
+
+    item.cells.forEach((c, i) => {
+      const el = document.createElement('div');
+      el.className = 'review-cell' + (c.open ? ' open' : '') + (!c.open ? ' closed' : '') + (c.flag ? ' flag' : '');
+      if (c.open && !c.mine && c.count) { el.textContent = String(c.count); el.classList.add('n' + c.count); }
+      if (c.flag) el.textContent = '⚑';
+      if (!c.open && !c.flag) {
+        el.classList.add('trainer-pick');
+        el.addEventListener('click', () => {
+          if (solved) return;
+          const target = hint ? hint.index : item.fatalIdx;
+          const ok = i === target;
+          if (ok) {
+            solved = true;
+            el.classList.add(hint && hint.kind === 'mine' ? 'mine' : 'hint');
+            result.textContent = hint
+              ? `Верно. ${hint.kind === 'safe' ? 'Эта клетка безопасна' : 'Здесь мина'}: ${hint.reason}.`
+              : 'Верно: это была более безопасная зона для анализа. В исходной партии в другой клетке была мина.';
+            result.className = 'trainer-result ok';
+          } else {
+            el.classList.add('bad');
+            result.textContent = i === item.fatalIdx
+              ? `Это и была ошибка: здесь мина (риск ${item.prob == null ? 'неизвестен' : Math.round(item.prob * 100) + '%'}).`
+              : 'Не этот ход. Подумайте, какая цифра даёт точный вывод.';
+            result.className = 'trainer-result bad';
+          }
+        });
+      }
+      grid.appendChild(el);
+    });
+    wrap.appendChild(grid);
+    body.appendChild(wrap);
+    body.appendChild(result);
+
+    const actions = document.createElement('div');
+    actions.className = 'close-row';
+    const back = document.createElement('button');
+    back.textContent = '← К списку';
+    back.addEventListener('click', openTrainer);
+    const replay = document.createElement('button');
+    replay.textContent = '↻ Открыть этот сид';
+    replay.addEventListener('click', () => {
+      replayRecord({ seed: item.seed, mode: item.mode, diff: item.diff, daily: item.mode === 'daily', dateKey: item.dateKey || '' });
+      $('trainerOverlay').classList.remove('show');
+    });
+    actions.appendChild(back);
+    actions.appendChild(replay);
+    body.appendChild(actions);
+  }
+
+  function openTrainer() {
+    const body = $('trainerBody');
+    body.textContent = '';
+    const items = S.getTrainerItems();
+    const intro = document.createElement('p');
+    intro.textContent = items.length
+      ? 'Позиции сохраняются из проигрышей с разбором. Выберите задачу и найдите безопасный ход или мину.'
+      : 'Пока пусто. Проиграйте партию и откройте разбор — позиция появится здесь автоматически.';
+    body.appendChild(intro);
+    if (!items.length) { $('trainerOverlay').classList.add('show'); return; }
+
+    const list = document.createElement('div');
+    list.className = 'recent-games';
+    items.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'recent-game';
+      const meta = document.createElement('div');
+      meta.className = 'recent-meta';
+      const label = item.mode === 'daily' ? `Ежедневное испытание ${item.dateKey || ''}` : (item.mode === 'run' ? `Забег, раунд ${item.round || '?'}` : `Классика · ${DIFFS[item.diff] ? DIFFS[item.diff].name : item.diff}`);
+      const top = document.createElement('b');
+      top.textContent = `Ход ${item.move} · ${label}`;
+      const small = document.createElement('small');
+      const hint = item.hint;
+      small.textContent = hint
+        ? `Был гарантированный ${hint.kind === 'safe' ? 'безопасный ход' : 'флаг'}`
+        : `Ошибка: риск ${item.prob == null ? '—' : Math.round(item.prob * 100) + '%'}`;
+      meta.appendChild(top);
+      meta.appendChild(small);
+      const trainBtn = document.createElement('button');
+      trainBtn.textContent = 'Тренировать';
+      trainBtn.addEventListener('click', () => renderTrainerPuzzle(item));
+      const delBtn = document.createElement('button');
+      delBtn.textContent = 'Удалить';
+      delBtn.addEventListener('click', () => { S.removeTrainerItem(item.id); openTrainer(); });
+      row.appendChild(meta);
+      row.appendChild(trainBtn);
+      row.appendChild(delBtn);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+    $('trainerOverlay').classList.add('show');
   }
 
   // ---------- Input / wiring ----------
@@ -1207,6 +1361,18 @@
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if ($('statsOverlay').classList.contains('show')) {
       if (e.key === 'Escape' || e.key === 'Enter') $('statsOverlay').classList.remove('show');
+      return;
+    }
+    if ($('achievementsOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('achievementsOverlay').classList.remove('show');
+      return;
+    }
+    if ($('appearanceOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('appearanceOverlay').classList.remove('show');
+      return;
+    }
+    if ($('trainerOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('trainerOverlay').classList.remove('show');
       return;
     }
     if ($('reviewOverlay').classList.contains('show')) {
@@ -1316,10 +1482,20 @@
   $('statsClose').addEventListener('click', () => $('statsOverlay').classList.remove('show'));
   $('shareCardBtn').addEventListener('click', downloadResultCard);
   $('statsOverlay').addEventListener('click', e => { if (e.target === $('statsOverlay')) $('statsOverlay').classList.remove('show'); });
+  $('achievementsBtn').addEventListener('click', openAchievements);
+  $('achievementsClose').addEventListener('click', () => $('achievementsOverlay').classList.remove('show'));
+  $('achievementsOverlay').addEventListener('click', e => { if (e.target === $('achievementsOverlay')) $('achievementsOverlay').classList.remove('show'); });
+  $('appearanceBtn').addEventListener('click', openAppearance);
+  $('appearanceClose').addEventListener('click', () => $('appearanceOverlay').classList.remove('show'));
+  $('appearanceOverlay').addEventListener('click', e => { if (e.target === $('appearanceOverlay')) $('appearanceOverlay').classList.remove('show'); });
   $('reviewBtn').addEventListener('click', openReview);
   $('reviewReplay').addEventListener('click', replayCurrentSeed);
   $('reviewClose').addEventListener('click', () => $('reviewOverlay').classList.remove('show'));
   $('reviewOverlay').addEventListener('click', e => { if (e.target === $('reviewOverlay')) $('reviewOverlay').classList.remove('show'); });
+  $('trainerBtn').addEventListener('click', openTrainer);
+  $('trainerClose').addEventListener('click', () => $('trainerOverlay').classList.remove('show'));
+  $('trainerClear').addEventListener('click', () => { S.clearTrainer(); openTrainer(); });
+  $('trainerOverlay').addEventListener('click', e => { if (e.target === $('trainerOverlay')) $('trainerOverlay').classList.remove('show'); });
   $('dailyBtn').addEventListener('click', startDaily);
   $('resumeBtn').addEventListener('click', restoreRun);
 

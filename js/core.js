@@ -34,7 +34,7 @@
 
   const ACHIEVEMENTS = [
     { id: 'first_win', icon: '🏆', name: 'Первая победа', desc: 'Победите в любой игре.', goal: 1, value: s => s.wins },
-    { id: 'daily_win', icon: '📅', name: 'День решён', desc: 'Победите в ежедневном челлендже.', goal: 1, value: s => Object.values(s.daily.dates).reduce((n, d) => n + (d.wins || 0), 0) },
+    { id: 'daily_win', icon: '📅', name: 'День решён', desc: 'Победите в ежедневном испытании.', goal: 1, value: s => Object.values(s.daily.dates).reduce((n, d) => n + (d.wins || 0), 0) },
     { id: 'streak_3', icon: '🔥', name: 'Серия из трёх', desc: 'Выиграйте 3 игры подряд.', goal: 3, value: s => s.bestStreak },
     { id: 'streak_7', icon: '⚡', name: 'Неделя побед', desc: 'Выиграйте 7 игр подряд.', goal: 7, value: s => s.bestStreak },
     { id: 'combo_8', icon: '💥', name: 'Комбо ×8', desc: 'Достигните максимального комбо.', goal: 8, value: s => s.meta.maxCombo },
@@ -46,7 +46,7 @@
     { id: 'run_win', icon: '🏁', name: 'Все 10 раундов', desc: 'Пройдите забег до конца.', goal: 1, value: s => s.run.wins },
     { id: 'run_round_5', icon: '🚀', name: 'До пятого', desc: 'Дойдите до 5-го раунда забега.', goal: 5, value: s => s.run.bestRound },
     { id: 'games_50', icon: '🎖', name: 'Ветеран', desc: 'Завершите 50 игр.', goal: 50, value: s => s.games },
-    { id: 'daily_streak_7', icon: '📆', name: 'Неделя дней', desc: 'Победите в ежедневном челлендже 7 дней подряд.', goal: 7, value: s => s.daily.bestStreak },
+    { id: 'daily_streak_7', icon: '📆', name: 'Неделя дней', desc: 'Победите в ежедневном испытании 7 дней подряд.', goal: 7, value: s => s.daily.bestStreak },
     { id: 'defuse_10', icon: '🛡', name: 'Щитоносец', desc: 'Обезвредьте 10 мин щитом.', goal: 10, value: s => s.meta.minesDefused }
   ];
 

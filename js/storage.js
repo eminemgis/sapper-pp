@@ -257,6 +257,26 @@
     } catch (_) {}
   }
 
+  const TRAIN_KEY = 'trainer';
+  function getTrainerItems() {
+    const list = getJSON(TRAIN_KEY, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function saveTrainerItem(item) {
+    const list = getTrainerItems();
+    const entry = Object.assign({ id: String(Date.now()) + Math.random().toString(16).slice(2), at: Date.now() }, item);
+    list.unshift(entry);
+    while (list.length > 20) list.pop();
+    setJSON(TRAIN_KEY, list);
+    return entry;
+  }
+  function removeTrainerItem(id) {
+    const list = getTrainerItems().filter(x => x.id !== id);
+    setJSON(TRAIN_KEY, list);
+    return list;
+  }
+  function clearTrainer() { setJSON(TRAIN_KEY, []); }
+
   Sapper.store = {
     get, set, getJSON, setJSON,
     loadPrefs, savePrefs,
@@ -264,6 +284,7 @@
     emptyStats, loadStats, saveStats, recordGame, evaluateAchievements, isThemeUnlocked,
     updateDailyState, submitDaily, getDailyRecord,
     addRecentGame, getRecentGames,
-    saveRun, loadRun, clearRun
+    saveRun, loadRun, clearRun,
+    getTrainerItems, saveTrainerItem, removeTrainerItem, clearTrainer
   };
 })();

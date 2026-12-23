@@ -189,7 +189,7 @@
     ok(bad.has(0) && bad.has(1) && bad.has(2), 'number and both flags must be highlighted');
   });
 
-  test('ежедневный челлендж: сид и сложность зависят только от даты', () => {
+  test('ежедневное испытание: сид и сложность зависят только от даты', () => {
     const d = new Date(2026, 0, 21);
     eq(C.dailySeed(d), 'daily-2026-01-21');
     eq(C.dailySeed(d), C.dailySeed(new Date(2026, 0, 21)));
@@ -198,7 +198,7 @@
     eq(C.dailyConfig(d), C.dailyConfig(new Date(2026, 0, 21)));
   });
 
-  test('ежедневный челлендж: обычный сид не заменяет сид дня', () => {
+  test('ежедневное испытание: обычный сид не заменяет сид дня', () => {
     const d = new Date(2026, 0, 21);
     const a = C.dailyIdentity('some-random-seed', d);
     eq(a.date, '2026-01-21');
@@ -218,7 +218,7 @@
     eq(s.classic.easy.bestScore, 200); eq(s.classic.easy.bestTime, 30);
   });
 
-  test('ежедневный челлендж не портит статистику классики', () => {
+  test('ежедневное испытание не портит статистику классики', () => {
     const s = S.emptyStats();
     S.submitDaily(s, { won: true, diff: 'easy', score: 250, time: 35, dateKey: '2026-01-21' });
     eq(s.games, 1); eq(s.wins, 1); eq(s.currentStreak, 1);
@@ -282,6 +282,21 @@
     eq(S.evaluateAchievements(st).length, 0);
     eq(S.isThemeUnlocked('emerald', st), true);
     eq(S.isThemeUnlocked('gold', st), false);
+  });
+
+  test('тренажёр: сохраняет и удаляет позиции', () => {
+    localStorage.removeItem('sapper-plus-trainer');
+    S.saveTrainerItem({ id: 't1', seed: 's1', mode: 'classic', diff: 'easy', fatalIdx: 0, move: 1, cells: [] });
+    S.saveTrainerItem({ id: 't2', seed: 's2', mode: 'classic', diff: 'easy', fatalIdx: 1, move: 2, cells: [] });
+    let items = S.getTrainerItems();
+    eq(items.length, 2);
+    eq(items[0].id, 't2');
+    S.removeTrainerItem('t2');
+    items = S.getTrainerItems();
+    eq(items.length, 1);
+    eq(items[0].id, 't1');
+    S.clearTrainer();
+    eq(S.getTrainerItems().length, 0);
   });
 
   test('сохранение забега: запись и восстановление', () => {
