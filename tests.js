@@ -299,6 +299,21 @@
     eq(S.getTrainerItems().length, 0);
   });
 
+  test('вызовы по сиду: сравнение и сохранение лучшего результата', () => {
+    localStorage.removeItem('sapper-plus-challenges');
+    const meta = { seed: 'abc', mode: 'classic', diff: 'easy', dateKey: '' };
+    S.saveChallenge({ ...meta, challenger: { won: true, score: 500, time: 50 } });
+    S.saveChallenge({ ...meta, mine: { won: true, score: 300, time: 60 } });
+    let c = S.getChallenges()[0];
+    eq(c.challenger.score, 500);
+    eq(c.mine.score, 300);
+    eq(S.compareChallengeResult(c.mine, c.challenger) < 0, true);
+    S.saveChallenge({ ...meta, mine: { won: true, score: 700, time: 40 } });
+    c = S.getChallenges()[0];
+    eq(c.mine.score, 700);
+    eq(S.compareChallengeResult(c.mine, c.challenger) > 0, true);
+  });
+
   test('сохранение забега: запись и восстановление', () => {
     const backup = S.getJSON('run-snapshot', null);
     try {

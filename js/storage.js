@@ -277,6 +277,48 @@
   }
   function clearTrainer() { setJSON(TRAIN_KEY, []); }
 
+  const CHALLENGE_KEY = 'challenges';
+  function challengeId(c) {
+    return [c.mode || 'classic', c.diff || 'easy', c.seed || '', c.daily ? (c.dateKey || '') : ''].join('|');
+  }
+  function getChallenges() {
+    const list = getJSON(CHALLENGE_KEY, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function saveChallenge(record) {
+    const list = getChallenges();
+    const id = challengeId(record);
+    const prev = list.find(x => x.id === id) || null;
+    const next = Object.assign({ id, at: Date.now() }, prev || {}, record, { id, at: Date.now() });
+    // keep best challenger score and best mine
+    if (prev && prev.challenger) {
+      next.challenger = Object.assign({}, prev.challenger, record.challenger || {});
+    }
+    if (prev && prev.mine) {
+      const better = compareChallengeResult(record.mine, prev.mine) >= 0;
+      next.mine = better ? Object.assign({}, prev.mine, record.mine) : prev.mine;
+    }
+    const out = [next].concat(list.filter(x => x.id !== id));
+    while (out.length > 30) out.pop();
+    setJSON(CHALLENGE_KEY, out);
+    return next;
+  }
+  function compareChallengeResult(a, b) {
+    if (!a && !b) return 0;
+    if (!a) return -1;
+    if (!b) return 1;
+    const aw = a.won ? 1 : 0;
+    const bw = b.won ? 1 : 0;
+    if (aw !== bw) return aw - bw;
+    const as = Number(a.score) || 0;
+    const bs = Number(b.score) || 0;
+    if (as !== bs) return as - bs;
+    const at = Number(a.time) || 0;
+    const bt = Number(b.time) || 0;
+    if (at !== bt) return bt - at; // smaller time better
+    return 0;
+  }
+
   Sapper.store = {
     get, set, getJSON, setJSON,
     loadPrefs, savePrefs,
@@ -285,6 +327,7 @@
     updateDailyState, submitDaily, getDailyRecord,
     addRecentGame, getRecentGames,
     saveRun, loadRun, clearRun,
-    getTrainerItems, saveTrainerItem, removeTrainerItem, clearTrainer
+    getTrainerItems, saveTrainerItem, removeTrainerItem, clearTrainer,
+    getChallenges, saveChallenge, compareChallengeResult, challengeId
   };
 })();

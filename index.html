@@ -82,6 +82,7 @@
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
     <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
     <button id="shareBtn" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
+    <button id="challengeBtn" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">🏁 Вызовы</button>
     <button id="dailyBtn" title="Ежедневное испытание: одно поле на всех, свой рекорд дня">📅 Ежедневное испытание</button>
     <span id="dailyBadge" class="mode-badge" title="Ваш лучший результат в ежедневном испытании">Рекорд дня: <b id="dailyBest">0</b></span>
     <button id="statsBtn" title="Статистика игр (Statistics)">📊 Статистика</button>
@@ -208,6 +209,7 @@
     <div class="close-row">
       <button id="resultClose">Закрыть</button>
       <button id="resultReplay">↻ Тот же сид</button>
+      <button id="resultChallenge">🏁 Скопировать вызов</button>
       <button class="primary" id="resultRestart">Новый забег</button>
     </div>
   </div>
@@ -234,6 +236,14 @@
     <h2>🎨 Настройки внешнего вида</h2>
     <div id="appearanceBody"></div>
     <div class="close-row"><button class="primary" id="appearanceClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="challengeOverlay">
+  <div class="modal card">
+    <h2>🏁 Вызовы по сиду</h2>
+    <div id="challengeBody"></div>
+    <div class="close-row"><button class="primary" id="challengeClose">Закрыть</button></div>
   </div>
 </div>
 

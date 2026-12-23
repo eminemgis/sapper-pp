@@ -213,6 +213,7 @@
     $('achievementsOverlay').classList.remove('show');
     $('appearanceOverlay').classList.remove('show');
     $('trainerOverlay').classList.remove('show');
+    $('challengeOverlay').classList.remove('show');
   }
 
   function generate(safeIdx) {
@@ -633,6 +634,7 @@
       won, score: rec.score, time: rec.time, mode: rec.mode, diff: diffKey,
       dateKey: rec.dateKey || '', seed: mode === 'run' ? runBaseSeed : seed, round: rec.round
     };
+    saveChallengeProgress(lastResult);
   }
 
   function saveTrainerFromReview() {
@@ -698,6 +700,14 @@
       if (isDaily) updateDailyBadge();
       updateHud();
       setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».' + tip, 'lose');
+      if (activeChallenge || urlRes) {
+        $('resultTitle').textContent = '💥 Подрыв';
+        $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}`;
+        $('resultBig').textContent = `${score} очков`;
+        $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. ${challengeSummaryText()}`;
+        $('resultRestart').textContent = 'Новая партия';
+        $('resultOverlay').classList.add('show');
+      }
     }
   }
   function checkWin() {
@@ -733,8 +743,16 @@
       if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
       if (isDaily) updateDailyBadge();
       updateHud();
-      setStatus(`🏆 Поле чистое! ${C.fmtTime(elapsed)} · сокровища ${treasuresFound}/${treasuresTotal} · бонус +${timeBonus + scanBonus}. Итог: ${score} очков.`, 'win');
+      setStatus(`🏆 Поле чистое! ${C.fmtTime(elapsed)} · сокровища ${treasuresFound}/${treasuresTotal} · бонус +${timeBonus + scanBonus}. Итог: ${score} очков.${challengeSummaryText()}`, 'win');
       A.beepWin();
+      if (activeChallenge || urlRes) {
+        $('resultTitle').textContent = '🏆 Победа';
+        $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}`;
+        $('resultBig').textContent = `${score} очков`;
+        $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. Сокровища: ${treasuresFound}/${treasuresTotal}.${challengeSummaryText()}`;
+        $('resultRestart').textContent = 'Новая партия';
+        $('resultOverlay').classList.add('show');
+      }
     }
   }
 
@@ -861,14 +879,66 @@
     if (ended) return `${where}: ${mode === 'run' ? runScore : score} очков за ${C.fmtTime(elapsed)}`;
     return `${where}: ${mode === 'run' ? runScore : score} очков за ${C.fmtTime(elapsed)} (в процессе)`;
   }
-  function buildShareUrl(withResult) {
+  function challengeMeta() {
+    return {
+      seed: mode === 'run' ? runBaseSeed : seed,
+      mode: isDaily ? 'daily' : mode,
+      diff: diffKey,
+      dateKey: isDaily ? dailyDate : '',
+      daily: !!isDaily
+    };
+  }
+  function buildShareUrl(withResult, withChallenge) {
     const u = new URL(location.href);
-    u.searchParams.set('seed', mode === 'run' ? runBaseSeed : seed);
+    const meta = challengeMeta();
+    u.searchParams.set('seed', meta.seed);
     u.searchParams.set('mode', mode);
     if (mode === 'classic') u.searchParams.set('diff', diffKey);
-    if (isDaily) u.searchParams.set('daily', '1');
-    if (withResult) u.searchParams.set('res', currentResultText());
+    if (meta.daily) u.searchParams.set('daily', '1');
+    if (withResult) {
+      u.searchParams.set('res', currentResultText());
+      const rec = lastResult || { won: false, score: mode === 'run' ? runScore : score, time: elapsed };
+      u.searchParams.set('cw', rec.won ? '1' : '0');
+      u.searchParams.set('cs', String(Number(rec.score) || 0));
+      u.searchParams.set('ct', String(Number(rec.time) || 0));
+    } else if (withChallenge && activeChallenge && activeChallenge.challenger) {
+      u.searchParams.set('cw', activeChallenge.challenger.won ? '1' : '0');
+      u.searchParams.set('cs', String(Number(activeChallenge.challenger.score) || 0));
+      u.searchParams.set('ct', String(Number(activeChallenge.challenger.time) || 0));
+      u.searchParams.set('res', challengeResultText(activeChallenge.challenger, meta));
+    }
     return u.toString();
+  }
+  function challengeResultText(rec, meta) {
+    const where = meta.mode === 'daily' ? `испытание ${meta.dateKey || dailyDate}` : (meta.mode === 'run' ? 'забег' : `классика ${DIFFS[meta.diff] ? DIFFS[meta.diff].name : meta.diff}`);
+    return `${where}: ${Number(rec.score) || 0} очков за ${C.fmtTime(Number(rec.time) || 0)}${rec.won ? '' : ' (поражение)'}`;
+  }
+  function saveChallengeProgress(rec) {
+    const meta = challengeMeta();
+    const mine = { won: !!rec.won, score: Number(rec.score) || 0, time: Number(rec.time) || 0 };
+    const patch = { ...meta, mine };
+    if (activeChallenge && activeChallenge.seed === meta.seed && activeChallenge.mode === meta.mode && activeChallenge.diff === meta.diff && (meta.dateKey || '') === (activeChallenge.dateKey || '') && activeChallenge.challenger) {
+      patch.challenger = activeChallenge.challenger;
+    }
+    const saved = S.saveChallenge(patch);
+    if (activeChallenge && saved && saved.id === S.challengeId(meta)) activeChallenge = Object.assign({}, activeChallenge, saved);
+    return saved;
+  }
+  function challengeSummaryText() {
+    const meta = challengeMeta();
+    const rec = S.getChallenges().find(x => x.id === S.challengeId(meta));
+    const activeMatches = activeChallenge && activeChallenge.seed === meta.seed && activeChallenge.mode === meta.mode && activeChallenge.diff === meta.diff && (meta.dateKey || '') === (activeChallenge.dateKey || '');
+    const ch = (activeMatches && activeChallenge.challenger) || (rec && rec.challenger);
+    if (!ch) return '';
+    const mine = (rec && rec.mine) || (lastResult && lastResult.seed === meta.seed && lastResult.mode === meta.mode ? { won: !!lastResult.won, score: Number(lastResult.score) || 0, time: Number(lastResult.time) || 0 } : null);
+    if (!mine) return ` Вызов: ${challengeResultText(ch, meta)}.`;
+    const cmp = S.compareChallengeResult(mine, ch);
+    const verdict = cmp > 0 ? 'Вы впереди.' : cmp < 0 ? 'Пока лидирует вызов.' : 'Ничья.';
+    return ` Вызов: ${ch.score} очков / ${C.fmtTime(ch.time)}. Ваш лучший: ${mine.score} очков / ${C.fmtTime(mine.time)}. ${verdict}`;
+  }
+  async function copyChallengeLink() {
+    const url = buildShareUrl(!!lastResult, true);
+    await copyToClipboard(url, lastResult ? 'Ссылка-вызов с вашим результатом скопирована.' : 'Ссылка на этот сид скопирована.');
   }
   async function copyToClipboard(text, okMsg) {
     try {
@@ -1065,7 +1135,7 @@
     $('resultBig').textContent = `Счёт забега: ${runScore} очков`;
     const bestLine = runScore >= best ? 'Это новый рекорд забега!' : `Рекорд забега: ${best}.`;
     const stats = `Раундов пройдено: ${runStats.roundsWon}/10 · Макс. комбо: ×${runStats.maxCombo} · Сокровищ: ${runStats.treasures} · Сканеров использовано: ${runStats.scansUsed} · Безопасных открытий: ${runStats.safeOpensUsed} · Обезврежено мин щитом: ${runStats.minesDefused} · Время в забеге: ${C.fmtTime(runStats.time)}`;
-    $('resultDetail').textContent = `${bestLine} Банк: ${runBank}. ${stats}`;
+    $('resultDetail').textContent = `${bestLine} Банк: ${runBank}. ${stats}${challengeSummaryText()}`;
     $('resultRestart').textContent = 'Новый забег';
     $('resultOverlay').classList.add('show');
   }
@@ -1356,6 +1426,101 @@
     $('trainerOverlay').classList.add('show');
   }
 
+  function openChallenges() {
+    const body = $('challengeBody');
+    body.textContent = '';
+    const items = S.getChallenges();
+    const intro = document.createElement('p');
+    intro.textContent = 'Соревнование по сиду: отправьте ссылку-вызов с вашим результатом. Друг откроет то же поле и увидит сравнение. Здесь хранятся локальные вызовы по сидам.';
+    body.appendChild(intro);
+
+    const current = challengeMeta();
+    const currentBox = document.createElement('div');
+    currentBox.className = 'challenge-current';
+    const curTitle = document.createElement('b');
+    curTitle.textContent = 'Текущий сид';
+    const curMeta = document.createElement('div');
+    curMeta.className = 'small-note';
+    curMeta.textContent = `${current.mode === 'daily' ? 'Ежедневное испытание ' + current.dateKey : (current.mode === 'run' ? 'Забег' : 'Классика · ' + (DIFFS[current.diff] ? DIFFS[current.diff].name : current.diff))} · сид ${current.seed}`;
+    const curRow = document.createElement('div');
+    curRow.className = 'close-row';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'primary';
+    copyBtn.textContent = lastResult ? 'Скопировать вызов с моим результатом' : 'Скопировать ссылку на этот сид';
+    copyBtn.addEventListener('click', copyChallengeLink);
+    curRow.appendChild(copyBtn);
+    currentBox.appendChild(curTitle);
+    currentBox.appendChild(curMeta);
+    currentBox.appendChild(curRow);
+    if (activeChallenge && activeChallenge.challenger) {
+      const cmp = document.createElement('p');
+      cmp.textContent = 'Активный вызов: ' + challengeResultText(activeChallenge.challenger, activeChallenge) + challengeSummaryText();
+      currentBox.appendChild(cmp);
+    }
+    body.appendChild(currentBox);
+
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'Пока нет сохранённых вызовов. Откройте ссылку с результатом или скопируйте свой вызов.';
+      body.appendChild(empty);
+      $('challengeOverlay').classList.add('show');
+      return;
+    }
+
+    const list = document.createElement('div');
+    list.className = 'recent-games';
+    items.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'recent-game';
+      const meta = document.createElement('div');
+      meta.className = 'recent-meta';
+      const label = item.mode === 'daily' ? `Ежедневное испытание ${item.dateKey || ''}` : (item.mode === 'run' ? 'Забег' : `Классика · ${DIFFS[item.diff] ? DIFFS[item.diff].name : item.diff}`);
+      const top = document.createElement('b');
+      top.textContent = `${label} · сид ${item.seed}`;
+      const small = document.createElement('small');
+      const ch = item.challenger;
+      const mine = item.mine;
+      const cmp = (ch && mine) ? S.compareChallengeResult(mine, ch) : 0;
+      const verdict = !ch ? 'Нет результата соперника' : !mine ? 'Ваш результат ещё не записан' : (cmp > 0 ? 'Вы впереди' : cmp < 0 ? 'Лидирует вызов' : 'Ничья');
+      small.textContent = `Соперник: ${ch ? `${ch.score} / ${C.fmtTime(ch.time)}${ch.won ? '' : ' (проигр.)'}` : '—'} · Вы: ${mine ? `${mine.score} / ${C.fmtTime(mine.time)}${mine.won ? '' : ' (проигр.)'}` : '—'} · ${verdict}`;
+      meta.appendChild(top);
+      meta.appendChild(small);
+
+      const playBtn = document.createElement('button');
+      playBtn.textContent = 'Играть';
+      playBtn.addEventListener('click', () => {
+        replayRecord({ seed: item.seed, mode: item.mode, diff: item.diff, daily: item.mode === 'daily', dateKey: item.dateKey || '' });
+        if (item.challenger) {
+          activeChallenge = { seed: item.seed, mode: item.mode, diff: item.diff, dateKey: item.dateKey || '', challenger: item.challenger };
+          setStatus('Вызов: ' + challengeResultText(item.challenger, item) + ' · играйте на этом же сиде.', 'win');
+        }
+        $('challengeOverlay').classList.remove('show');
+      });
+      const copy = document.createElement('button');
+      copy.textContent = 'Ссылка';
+      copy.addEventListener('click', async () => {
+        const u = new URL(location.href);
+        u.searchParams.set('seed', item.seed);
+        u.searchParams.set('mode', item.mode === 'daily' ? 'classic' : item.mode);
+        if (item.mode !== 'run') u.searchParams.set('diff', item.diff || 'easy');
+        if (item.mode === 'daily') { u.searchParams.set('daily', '1'); u.searchParams.set('diff', item.diff || 'easy'); }
+        if (item.challenger) {
+          u.searchParams.set('cw', item.challenger.won ? '1' : '0');
+          u.searchParams.set('cs', String(Number(item.challenger.score) || 0));
+          u.searchParams.set('ct', String(Number(item.challenger.time) || 0));
+          u.searchParams.set('res', challengeResultText(item.challenger, item));
+        }
+        await copyToClipboard(u.toString(), 'Ссылка на вызов скопирована.');
+      });
+      row.appendChild(meta);
+      row.appendChild(playBtn);
+      row.appendChild(copy);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+    $('challengeOverlay').classList.add('show');
+  }
+
   // ---------- Input / wiring ----------
   document.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
@@ -1373,6 +1538,10 @@
     }
     if ($('trainerOverlay').classList.contains('show')) {
       if (e.key === 'Escape' || e.key === 'Enter') $('trainerOverlay').classList.remove('show');
+      return;
+    }
+    if ($('challengeOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('challengeOverlay').classList.remove('show');
       return;
     }
     if ($('reviewOverlay').classList.contains('show')) {
@@ -1488,6 +1657,8 @@
   $('appearanceBtn').addEventListener('click', openAppearance);
   $('appearanceClose').addEventListener('click', () => $('appearanceOverlay').classList.remove('show'));
   $('appearanceOverlay').addEventListener('click', e => { if (e.target === $('appearanceOverlay')) $('appearanceOverlay').classList.remove('show'); });
+  $('challengeClose').addEventListener('click', () => $('challengeOverlay').classList.remove('show'));
+  $('challengeOverlay').addEventListener('click', e => { if (e.target === $('challengeOverlay')) $('challengeOverlay').classList.remove('show'); });
   $('reviewBtn').addEventListener('click', openReview);
   $('reviewReplay').addEventListener('click', replayCurrentSeed);
   $('reviewClose').addEventListener('click', () => $('reviewOverlay').classList.remove('show'));
@@ -1516,7 +1687,12 @@
   $('nextRoundBtn').addEventListener('click', nextRoundFromShop);
   $('resultClose').addEventListener('click', () => $('resultOverlay').classList.remove('show'));
   $('resultReplay').addEventListener('click', replayCurrentSeed);
-  $('resultRestart').addEventListener('click', () => { $('resultOverlay').classList.remove('show'); startRun(true); });
+  $('resultChallenge').addEventListener('click', copyChallengeLink);
+  $('resultRestart').addEventListener('click', () => {
+    $('resultOverlay').classList.remove('show');
+    if (mode === 'run' && !isDaily) startRun(true);
+    else startClassic(diffKey, false, isDaily);
+  });
   $('resultOverlay').addEventListener('click', e => { if (e.target === $('resultOverlay')) $('resultOverlay').classList.remove('show'); });
 
   function toggleSide() {
@@ -1602,5 +1778,18 @@
   if (urlMode === 'run') startRun(true, !!urlSeed);
   else startClassic(diffKey, !!urlSeed, urlDaily === '1');
   if (urlSeed) $('seedInput').value = urlSeed;
-  if (urlRes) setStatus('Соперник: ' + urlRes + ' · ваш сид ' + (mode === 'run' ? runBaseSeed : seed) + '. Покажите, что вы лучше!', 'win');
+  if (urlRes) {
+    const meta = challengeMeta();
+    activeChallenge = {
+      seed: meta.seed, mode: meta.mode, diff: meta.diff, dateKey: meta.dateKey,
+      challenger: {
+        won: q.get('cw') === '1',
+        score: Number(q.get('cs')) || 0,
+        time: Number(q.get('ct')) || 0,
+        text: urlRes
+      }
+    };
+    S.saveChallenge({ ...meta, challenger: activeChallenge.challenger });
+    setStatus('Соперник: ' + urlRes + ' · ваш сид ' + meta.seed + '. Покажите, что вы лучше!', 'win');
+  }
 })();
