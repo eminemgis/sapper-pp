@@ -28,12 +28,13 @@
     const e = performance.getEntriesByName(n)[0];
     return e ? Math.round(e.startTime) : '—';
   };
+  const loadMs = () => Math.round(performance.getEntriesByType('navigation')[0]?.loadEventEnd || 0);
   setInterval(() => {
     sec++;
     const fps = Math.round(frames / sec);
-    stat.textContent = `FPS ${fps} · >50мс ${slow} · макс кадр ${Math.round(maxGap)}мс · longTasks ${longTasks.length} · FCP ${mark('first-contentful-paint')}мс · load ${mark('load')}мс`;
+    stat.textContent = `FPS ${fps} · >50мс ${slow} · макс кадр ${Math.round(maxGap)}мс · longTasks ${longTasks.length} · FCP ${mark('first-contentful-paint')}мс · load ${loadMs()}мс`;
     btn.onclick = () => {
-      const text = `FPS=${fps} slowFrames=${slow} maxFrameGap=${Math.round(maxGap)}ms longTasks=[${longTasks.slice(0, 20).join(',')}] FCP=${mark('first-contentful-paint')}ms load=${mark('load')}ms screen=${innerWidth}x${innerHeight} dpr=${devicePixelRatio} ua=${navigator.userAgent}`;
+      const text = `FPS=${fps} slowFrames=${slow} maxFrameGap=${Math.round(maxGap)}ms longTasks=[${longTasks.slice(0, 20).join(',')}] FCP=${mark('first-contentful-paint')}ms load=${loadMs()}ms resources=${performance.getEntriesByType('resource').length} audioPreload=${document.getElementById('bgMusic').preload} screen=${innerWidth}x${innerHeight} dpr=${devicePixelRatio} ua=${navigator.userAgent}`;
       navigator.clipboard.writeText(text).then(
         () => { btn.textContent = 'Скопировано'; },
         () => { btn.textContent = text; }

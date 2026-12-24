@@ -171,7 +171,7 @@
       bgMusic.addEventListener('ended', () => { if (p.musicMode !== 'one') playNextTrack(false); });
     }
     const mobile = window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
-    if (mobile) bgMusic.preload = 'none';
+    bgMusic.preload = mobile ? 'none' : 'auto';
     setMusicSource(p.musicIndex, false);
     if (p.musicMode === 'shuffle') refillShuffleBag();
     applyMusicState();
