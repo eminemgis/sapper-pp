@@ -1672,7 +1672,14 @@
   });
   boardEl.addEventListener('pointerup', e => {
     if (!touchPress || touchPress.pointerId !== e.pointerId) return;
-    if (touchPress.long) suppressClickUntil = Date.now() + 500;
+    if (touchPress.long) {
+      suppressClickUntil = Date.now() + 500;
+    } else if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      // Open on touch release instead of waiting ~80 ms for the synthesized click.
+      suppressClickIdx = touchPress.i;
+      suppressClickUntil = Date.now() + 1200;
+      onLeft(touchPress.i);
+    }
     cancelTouchPress();
   });
   boardEl.addEventListener('pointercancel', cancelTouchPress);
