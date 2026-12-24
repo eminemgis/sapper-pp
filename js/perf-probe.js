@@ -11,6 +11,17 @@
   document.body.appendChild(box);
 
   let frames = 0, slow = 0, maxGap = 0, last = performance.now(), longTasks = [], sec = 0;
+  let downAt = 0, clickAt = 0, tapLags = [], uiLags = [];
+  document.addEventListener('pointerdown', () => { downAt = performance.now(); }, true);
+  document.addEventListener('click', () => {
+    if (downAt && performance.now() - downAt < 3000 && tapLags.length < 20) tapLags.push(Math.round(performance.now() - downAt));
+    downAt = 0;
+    clickAt = performance.now();
+  }, true);
+  const statusEl = document.getElementById('status');
+  if (statusEl) new MutationObserver(() => {
+    if (clickAt && performance.now() - clickAt < 3000 && uiLags.length < 20) uiLags.push(Math.round(performance.now() - clickAt));
+  }).observe(statusEl, { childList: true, characterData: true, subtree: true });
   try {
     new PerformanceObserver(list => {
       for (const e of list.getEntries()) longTasks.push(Math.round(e.duration));
@@ -34,7 +45,7 @@
     const fps = Math.round(frames / sec);
     stat.textContent = `FPS ${fps} · >50мс ${slow} · макс кадр ${Math.round(maxGap)}мс · longTasks ${longTasks.length} · FCP ${mark('first-contentful-paint')}мс · load ${loadMs()}мс`;
     btn.onclick = () => {
-      const text = `FPS=${fps} slowFrames=${slow} maxFrameGap=${Math.round(maxGap)}ms longTasks=[${longTasks.slice(0, 20).join(',')}] FCP=${mark('first-contentful-paint')}ms load=${loadMs()}ms resources=${performance.getEntriesByType('resource').length} audioPreload=${document.getElementById('bgMusic').preload} screen=${innerWidth}x${innerHeight} dpr=${devicePixelRatio} ua=${navigator.userAgent}`;
+      const text = `FPS=${fps} slowFrames=${slow} maxFrameGap=${Math.round(maxGap)}ms longTasks=[${longTasks.slice(0, 20).join(',')}] FCP=${mark('first-contentful-paint')}ms load=${loadMs()}ms resources=${performance.getEntriesByType('resource').length} audioPreload=${document.getElementById('bgMusic').preload} tapDownToClick=[${tapLags.join(',')}] clickToUI=[${uiLags.join(',')}] screen=${innerWidth}x${innerHeight} dpr=${devicePixelRatio} ua=${navigator.userAgent}`;
       navigator.clipboard.writeText(text).then(
         () => { btn.textContent = 'Скопировано'; },
         () => { btn.textContent = text; }

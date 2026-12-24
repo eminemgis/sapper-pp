@@ -128,6 +128,7 @@
   }
   function toggleSound() {
     p.soundOn = !p.soundOn;
+    try { localStorage.setItem('sapper-plus-sfx-choice', '1'); } catch (_) {}
     S.savePrefs();
     applySfxUi();
     if (p.soundOn) beep(600, .06, 'sine', .05);
@@ -177,9 +178,15 @@
     applyMusicState();
     applySfxUi();
     if (!mobile) startMusicIfNeeded();
-    const unlock = () => startMusicIfNeeded();
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('keydown', unlock);
+    if (mobile && localStorage.getItem('sapper-plus-sfx-choice') === null) {
+      p.soundOn = false;
+      applySfxUi();
+    }
+    if (!mobile) {
+      const unlock = () => startMusicIfNeeded();
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('keydown', unlock);
+    }
   }
 
   Sapper.audio = {

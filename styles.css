@@ -315,6 +315,7 @@
     .card { box-shadow:none; }
     .cell { background:#333c49; box-shadow:none; }
     .cell:hover:not(.open):not(.flag) { background:#3c4656; }
+    .cell.open:not(.conflict):not(.hint-safe):not(.hint-mine):not(.mine-hit):not(.wrong):not(.teach-frame) { box-shadow:none; }
     .app {
       padding:10px 8px calc(8px + env(safe-area-inset-bottom));
       padding-left:max(8px, env(safe-area-inset-left));
