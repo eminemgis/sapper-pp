@@ -26,25 +26,28 @@
       </h1>
       <div class="subtitle">Классика и забег на 10 раундов с магазином</div>
     </div>
-    <div class="top-actions">
-      <div class="music-player" title="Музыкальный плеер">
-        <button id="musicPrev" title="Предыдущий трек">⏮</button>
-        <button id="musicBtn" title="Вкл/выкл музыку">▶</button>
-        <button id="musicNext" title="Следующий трек">⏭</button>
-        <span id="musicTrack" class="music-track">—</span>
-        <input id="musicSeek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция трека">
-        <span id="musicTime" class="time-label">0:00 / 0:00</span>
-        <button id="musicMode" title="Режим: по порядку">🔁</button>
-        <input id="musicVol" class="vol" type="range" min="0" max="100" value="35" aria-label="Громкость музыки">
-        <span id="musicVolLabel" class="vol-label">35%</span>
-      </div>
-      <div class="music-player" title="Звуковые эффекты">
-        <button id="soundBtn" title="Звуковые эффекты (M)">🔊 Эффекты</button>
-        <input id="sfxVol" class="vol" type="range" min="0" max="100" value="60" aria-label="Громкость эффектов">
-        <span id="sfxVolLabel" class="vol-label">60%</span>
-      </div>
+    <div class="top-actions" id="topActions">
+      <button id="audioToggle" class="mobile-only-btn" title="Показать музыку и звуки" aria-expanded="false">🎵 Звук</button>
       <button id="helpBtn" title="Правила (H)">? Правила</button>
       <button id="newBtn" class="primary" title="Новая игра (R)">↻ Новая игра</button>
+      <div id="topExtras" class="top-extras">
+        <div class="music-player" title="Музыкальный плеер">
+          <button id="musicPrev" title="Предыдущий трек">⏮</button>
+          <button id="musicBtn" title="Вкл/выкл музыку">▶</button>
+          <button id="musicNext" title="Следующий трек">⏭</button>
+          <span id="musicTrack" class="music-track">—</span>
+          <input id="musicSeek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция трека">
+          <span id="musicTime" class="time-label">0:00 / 0:00</span>
+          <button id="musicMode" title="Режим: по порядку">🔁</button>
+          <input id="musicVol" class="vol" type="range" min="0" max="100" value="35" aria-label="Громкость музыки">
+          <span id="musicVolLabel" class="vol-label">35%</span>
+        </div>
+        <div class="music-player" title="Звуковые эффекты">
+          <button id="soundBtn" title="Звуковые эффекты (M)">🔊 Эффекты</button>
+          <input id="sfxVol" class="vol" type="range" min="0" max="100" value="60" aria-label="Громкость эффектов">
+          <span id="sfxVolLabel" class="vol-label">60%</span>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -54,9 +57,9 @@
       <button data-mode="run">Забег</button>
     </div>
     <div class="seg" id="difficulty">
-      <button data-diff="easy" class="on">Лёгкий 9×9</button>
-      <button data-diff="mid">Средний 16×16</button>
-      <button data-diff="hard">Сложный 30×16</button>
+      <button data-diff="easy" class="on"><span class="btn-long">Лёгкий </span>9×9</button>
+      <button data-diff="mid"><span class="btn-long">Средний </span>16×16</button>
+      <button data-diff="hard"><span class="btn-long">Сложный </span>30×16</button>
     </div>
     <div id="roundBadge" class="mode-badge" style="display:none">Раунд <b id="roundVal">1/10</b></div>
     <label class="train-ctrl mobile-secondary" title="Показывает вероятность мины для неоткрытых клеток и подсвечивает область 3×3 у курсора">
@@ -78,11 +81,11 @@
       <label class="tool-check" title="Палитра для дальтоников"><input type="checkbox" id="colorBlind"> 🎨</label>
     </div>
     <div class="spacer mobile-secondary"></div>
-    <button id="pauseBtn" title="Пауза (P)" style="display:none">⏸ Пауза</button>
-    <button id="scanBtn" title="Сканер (S)">🔍 Сканер: <b id="scanCount">3</b></button>
-    <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none">✨ Безопасное: <b id="safeCount">0</b></button>
-    <button id="flagModeBtn" title="Режим флага: касание закрытой клетки ставит или снимает флаг" aria-pressed="false">⚑ Флаг</button>
-    <button id="hintBtn" title="Подсказать ход (Q)" style="display:none">💡 Подсказать</button>
+    <button id="pauseBtn" title="Пауза (P)" style="display:none"><span class="btn-long">⏸ Пауза</span><span class="btn-short">⏸</span></button>
+    <button id="scanBtn" title="Сканер (S)"><span class="btn-long">🔍 Сканер: </span><span class="btn-short">🔍 </span><b id="scanCount">3</b></button>
+    <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none"><span class="btn-long">✨ Безопасное: </span><span class="btn-short">✨ </span><b id="safeCount">0</b></button>
+    <button id="flagModeBtn" title="Режим флага: касание закрытой клетки ставит или снимает флаг" aria-pressed="false"><span class="btn-long">⚑ Флаг</span><span class="btn-short">⚑</span></button>
+    <button id="hintBtn" title="Подсказать ход (Q)" style="display:none"><span class="btn-long">💡 Подсказать</span><span class="btn-short">💡</span></button>
     <button id="toolsToggle" title="Показать дополнительные настройки" aria-expanded="false">☰ Ещё</button>
     <button id="shareBtn" class="mobile-secondary" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
     <button id="challengeBtn" class="mobile-secondary" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">🏁 Вызовы</button>
@@ -97,18 +100,19 @@
     <span class="toolbar-hint mobile-secondary">ЛКМ — открыть · ПКМ — флаг</span>
   </div>
 
-  <div class="hud">
-    <div class="stat card"><div class="label">Время</div><div class="value" id="timeVal">00:00</div></div>
-    <div class="stat card"><div class="label">Мины</div><div class="value" id="minesVal">10</div></div>
-    <div class="stat card"><div class="label">Очки</div><div class="value" id="scoreVal">0</div></div>
-    <div class="stat card combo"><div class="label">Комбо</div><div class="value" id="comboVal">×1</div></div>
-    <div class="stat card scan"><div class="label">Сканеры</div><div class="value" id="scannerVal">3</div></div>
-    <div class="stat card shield" id="shieldStat" style="display:none"><div class="label">Щиты</div><div class="value" id="shieldVal">0</div></div>
-    <div class="stat card bank" id="bankStat" style="display:none"><div class="label">Банк</div><div class="value" id="bankVal">0</div></div>
-    <div class="stat card" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
-    <div class="stat card treasure"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
-    <div class="stat card"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
-    <div class="stat card" title="Нажмите, чтобы скопировать сид. Вставьте его в поле «Сид» вверху или отправьте ссылку кнопкой «Поделиться»."><div class="label">Сид ↗</div><div class="value seed-value" id="seedVal">—</div></div>
+  <div class="hud" id="hud">
+    <div class="stat card hud-primary"><div class="label">Время</div><div class="value" id="timeVal">00:00</div></div>
+    <div class="stat card hud-primary"><div class="label">Мины</div><div class="value" id="minesVal">10</div></div>
+    <div class="stat card hud-primary"><div class="label">Очки</div><div class="value" id="scoreVal">0</div></div>
+    <div class="stat card combo hud-primary"><div class="label">Комбо</div><div class="value" id="comboVal">×1</div></div>
+    <div class="stat card scan hud-primary"><div class="label">Сканеры</div><div class="value" id="scannerVal">3</div></div>
+    <div class="stat card shield hud-secondary" id="shieldStat" style="display:none"><div class="label">Щиты</div><div class="value" id="shieldVal">0</div></div>
+    <div class="stat card bank hud-secondary" id="bankStat" style="display:none"><div class="label">Банк</div><div class="value" id="bankVal">0</div></div>
+    <div class="stat card hud-secondary" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
+    <div class="stat card treasure hud-secondary hud-extra"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
+    <div class="stat card hud-secondary hud-extra"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
+    <div class="stat card hud-secondary hud-extra" title="Нажмите, чтобы скопировать сид. Вставьте его в поле «Сид» вверху или отправьте ссылку кнопкой «Поделиться»."><div class="label">Сид ↗</div><div class="value seed-value" id="seedVal">—</div></div>
+    <button id="hudToggle" class="hud-toggle mobile-only-btn" title="Показать/скрыть подробности" aria-expanded="false">⋯</button>
   </div>
 
   <div class="combo-line card">
