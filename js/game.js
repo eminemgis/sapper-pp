@@ -40,6 +40,7 @@
   let lastResult = null;
   let boardVersion = 0, lastTrainKey = '';
   let flagMode = false;
+  let activeChallenge = null;
   let touchPress = null, suppressClickIdx = -1, suppressClickUntil = 0, touchContextUntil = 0;
 
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
@@ -128,10 +129,7 @@
       cancelTouchPress();
       if (!e.isPrimary) return;
       touchContextUntil = Date.now() + 1400;
-      const press = {
-        i, pointerId: e.pointerId, x: e.clientX, y: e.clientY,
-        long: false, timer: 0
-      };
+      const press = { i, pointerId: e.pointerId, long: false, timer: 0 };
       press.timer = setTimeout(() => {
         if (touchPress !== press) return;
         press.long = true;
@@ -1666,23 +1664,23 @@
     else if (['1', '2', '3'].includes(e.key) && mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
   });
 
-  boardEl.addEventListener('pointermove', e => {
-    if (!touchPress || touchPress.pointerId !== e.pointerId) return;
-    if (Math.hypot(e.clientX - touchPress.x, e.clientY - touchPress.y) > 12) cancelTouchPress();
-  });
-  boardEl.addEventListener('pointerup', e => {
+  // Listen on window so a release outside the board (or after lost capture)
+  // never leaves the long-press timer armed. Rely on the browser's pointercancel
+  // for scrolling instead of a small movement threshold that turns wobbly taps
+  // into delayed synthesized clicks.
+  window.addEventListener('pointerup', e => {
     if (!touchPress || touchPress.pointerId !== e.pointerId) return;
     if (touchPress.long) {
       suppressClickUntil = Date.now() + 500;
     } else if (e.pointerType === 'touch' || e.pointerType === 'pen') {
-      // Open on touch release instead of waiting ~80 ms for the synthesized click.
+      // Open on touch release instead of waiting for the synthesized click.
       suppressClickIdx = touchPress.i;
       suppressClickUntil = Date.now() + 1200;
       onLeft(touchPress.i);
     }
     cancelTouchPress();
-  });
-  boardEl.addEventListener('pointercancel', cancelTouchPress);
+  }, true);
+  window.addEventListener('pointercancel', cancelTouchPress, true);
 
   // Suppress native context menu on board gaps, outline edges and paused overlay.
   boardEl.addEventListener('contextmenu', e => e.preventDefault());
