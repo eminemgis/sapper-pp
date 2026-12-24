@@ -302,6 +302,7 @@
 
   @media (pointer: coarse), (max-width: 760px) {
     #flagModeBtn { display:inline-flex; align-items:center; justify-content:center; }
+    .title-wave .tl { animation:none; will-change:auto; }
     .mobile-board-hint { display:block; }
     .mouse-instructions { display:none; }
     .touch-instructions { display:block; }
@@ -346,7 +347,8 @@
     .tool-group { min-height:34px; padding:3px 5px; }
     .tool-group input[type=text] { width:84px; min-height:28px; font-size:16px; }
     .tool-group input[type=range] { width:76px; }
-    .train-ctrl { min-height:34px; padding:4px 8px; font-size:11px; }
+    .train-ctrl { flex:0 1 auto; min-height:32px; padding:4px 6px; font-size:11px; white-space:nowrap; }
+    #hintBtn { min-width:40px; }
     .mode-badge { padding:4px 7px; font-size:11px; }
 
     .hud { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px; margin-bottom:6px; align-items:stretch; }

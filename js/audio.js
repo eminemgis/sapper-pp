@@ -165,16 +165,18 @@
   function init() {
     if (bgMusic) {
       bgMusic.addEventListener('loadedmetadata', updateMusicUI);
-      bgMusic.addEventListener('timeupdate', updateMusicUI);
+      bgMusic.addEventListener('timeupdate', () => { if ($('topExtras').offsetParent !== null) updateMusicUI(); });
       bgMusic.addEventListener('play', updateMusicUI);
       bgMusic.addEventListener('pause', updateMusicUI);
       bgMusic.addEventListener('ended', () => { if (p.musicMode !== 'one') playNextTrack(false); });
     }
+    const mobile = window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
+    if (mobile) bgMusic.preload = 'none';
     setMusicSource(p.musicIndex, false);
     if (p.musicMode === 'shuffle') refillShuffleBag();
     applyMusicState();
     applySfxUi();
-    startMusicIfNeeded();
+    if (!mobile) startMusicIfNeeded();
     const unlock = () => startMusicIfNeeded();
     window.addEventListener('pointerdown', unlock, { passive: true });
     window.addEventListener('keydown', unlock);

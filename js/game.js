@@ -397,7 +397,6 @@
 
   function giveHint() {
     if (!started || ended || paused) { setStatus('Подсказка доступна только во время игры.'); return; }
-    if (!hintMode) { setStatus('Включите режим «Подсказки» в панели.'); return; }
     clearHint();
     const h = V.findGuaranteed({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started, ended });
     if (!h) { setStatus('Однозначного хода нет — решайте сами.'); return; }
@@ -882,9 +881,8 @@
     if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
     $('safeBtn').disabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused);
     $('scanBtn').disabled = (scannersShow <= 0 || ended || paused);
-    $('hintBtn').disabled = (!hintMode || !started || ended || paused);
+    $('hintBtn').disabled = (!started || ended || paused);
     $('pauseBtn').style.display = mode === 'run' ? '' : 'none';
-    $('hintBtn').style.display = hintMode ? '' : 'none';
     if (trainMode) renderTrainingHints();
     renderConflicts();
     if (mode === 'run' && started && !ended) saveRunSnapshot();
@@ -1853,7 +1851,7 @@
     setTimeout(() => el.classList.remove('boom'), 600);
   }
   setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || window.matchMedia('(pointer: coarse), (max-width: 760px)').matches) return;
     boomTitleLetter();
     if (Math.random() < 0.25) setTimeout(boomTitleLetter, 140);
   }, 2200);
