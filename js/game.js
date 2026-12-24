@@ -281,6 +281,13 @@
     treasuresTotal = board.treasures.size;
   }
 
+  let comboFillPct = -1;
+  function setComboFill(pct) {
+    const v = Math.round(Math.max(0, Math.min(100, pct)) * 2) / 2;
+    if (v === comboFillPct) return;
+    comboFillPct = v;
+    $('comboFill').style.width = v + '%';
+  }
   function startTimer() {
     lastTickAt = Date.now();
     timerId = setInterval(() => {
@@ -290,11 +297,12 @@
       if (ticks % 10 === 0) {
         elapsed++;
         if (mode === 'run') runStats.time++;
-        $('timeVal').textContent = C.fmtTime(elapsed);
+        if (!document.hidden) $('timeVal').textContent = C.fmtTime(elapsed);
       }
+      if (document.hidden || combo <= 0) return;
       const left = 1 - (Date.now() - lastOpenAt) / COMBO_MS;
-      $('comboFill').style.width = (combo > 0 ? Math.max(0, left) * 100 : 0) + '%';
-      if (combo > 0 && left <= 0) { combo = 0; updateHud(); }
+      setComboFill(Math.max(0, left) * 100);
+      if (left <= 0) { combo = 0; setComboFill(0); updateHud(); }
     }, 100);
   }
 
@@ -735,7 +743,7 @@
     if (mode === 'run' && runExtraLife > 0) {
       runExtraLife = 0;
       persistInventoryFromRound();
-      $('comboFill').style.width = '0%';
+      setComboFill(0);
       updateHud();
       A.beep(220, .10, 'sawtooth', .06);
       setTimeout(() => A.beep(440, .10, 'triangle', .05), 90);
@@ -747,7 +755,7 @@
       if (c.mine && !c.open) { c.open = true; renderCell(i); }
       else if (c.flag && !c.mine) cells[i].el.classList.add('wrong');
     });
-    $('comboFill').style.width = '0%';
+    setComboFill(0);
     A.beep(140, .18, 'sawtooth', .08);
     setTimeout(() => A.beep(90, .3, 'sawtooth', .06), 160);
     const firstOpen = history.find(e => e.k === 'open');
@@ -788,7 +796,7 @@
     const scanBonus = scanners * 75;
     addPoints(timeBonus + scanBonus);
     cells.forEach((c, i) => { if (c.mine && !c.flag && !c.defused) { c.flag = true; flagCount++; renderCell(i); } });
-    $('comboFill').style.width = '0%';
+    setComboFill(0);
     combo = 0;
     persistInventoryFromRound();
     // Intermediate run rounds are not separate games in statistics.
@@ -1861,6 +1869,7 @@
   try {
     const isMobile = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
     if (isMobile && localStorage.getItem('sapper-plus-side-collapsed') === null) p.sideCollapsed = true;
+    if (isMobile && localStorage.getItem('sapper-plus-reduce-motion') === null) p.reduceMotion = true;
   } catch (_) {}
   A.init();
   applySideState();
