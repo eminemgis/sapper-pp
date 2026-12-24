@@ -1685,6 +1685,18 @@
     $('toolsToggle').title = open ? 'Скрыть дополнительные настройки' : 'Показать дополнительные настройки';
     $('toolsToggle').setAttribute('aria-expanded', String(open));
   });
+  $('audioToggle').addEventListener('click', () => {
+    const open = $('topActions').classList.toggle('audio-open');
+    $('audioToggle').setAttribute('aria-expanded', String(open));
+    $('audioToggle').textContent = open ? '✕ Звук' : '🎵 Звук';
+    $('audioToggle').title = open ? 'Скрыть музыку и звуки' : 'Показать музыку и звуки';
+  });
+  $('hudToggle').addEventListener('click', () => {
+    const open = $('hud').classList.toggle('hud-open');
+    $('hudToggle').setAttribute('aria-expanded', String(open));
+    $('hudToggle').textContent = open ? '✕' : '⋯';
+    $('hudToggle').title = open ? 'Скрыть подробности' : 'Показать подробности';
+  });
   $('scanBtn').addEventListener('mousedown', e => e.preventDefault());
   $('scanBtn').addEventListener('click', e => {
     e.preventDefault();
@@ -1848,6 +1860,10 @@
 
   // ---------- Boot ----------
   S.loadPrefs();
+  try {
+    const isMobile = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
+    if (isMobile && localStorage.getItem('sapper-plus-side-collapsed') === null) p.sideCollapsed = true;
+  } catch (_) {}
   A.init();
   applySideState();
   applyAccessibility();
