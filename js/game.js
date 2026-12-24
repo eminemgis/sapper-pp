@@ -284,7 +284,8 @@
     const v = Math.round(Math.max(0, Math.min(100, pct)) * 2) / 2;
     if (v === comboFillPct) return;
     comboFillPct = v;
-    $('comboFill').style.width = v + '%';
+    // transform is compositor-only; animating width relayouts the page 10 times/sec.
+    $('comboFill').style.transform = 'scaleX(' + (v / 100) + ')';
   }
   function startTimer() {
     lastTickAt = Date.now();
@@ -424,9 +425,10 @@
   }
   function renderConflicts() {
     const bad = V.findConflicts({ cells, w: cfg.w, h: cfg.h, started, ended });
+    const old = conflictSet;
     conflictSet = bad;
-    cells.forEach(c => c.el.classList.remove('conflict'));
-    bad.forEach(i => { if (cells[i]) cells[i].el.classList.add('conflict'); });
+    old.forEach(i => { if (!bad.has(i) && cells[i]) cells[i].el.classList.remove('conflict'); });
+    bad.forEach(i => { if (!old.has(i) && cells[i]) cells[i].el.classList.add('conflict'); });
   }
 
   function applyTheme() {
@@ -598,8 +600,12 @@
     const q = document.createElement('div');
     q.className = 'float';
     q.textContent = text;
-    q.style.left = (el.offsetLeft + 4) + 'px';
-    q.style.top = (el.offsetTop - 2) + 'px';
+    // Compute position from the grid instead of reading offsetLeft/offsetTop,
+    // which forces a synchronous layout of the whole board on every move.
+    const size = parseFloat(boardEl.style.getPropertyValue('--cell')) || cfg.cell;
+    const gap = 2;
+    q.style.left = ((i % cfg.w) * (size + gap) + 4) + 'px';
+    q.style.top = (Math.floor(i / cfg.w) * (size + gap) - 2) + 'px';
     boardEl.appendChild(q);
     setTimeout(() => q.remove(), 850);
     el.classList.add('pop');
@@ -1665,22 +1671,26 @@
   });
 
   // Listen on window so a release outside the board (or after lost capture)
-  // never leaves the long-press timer armed. Rely on the browser's pointercancel
-  // for scrolling instead of a small movement threshold that turns wobbly taps
-  // into delayed synthesized clicks.
-  window.addEventListener('pointerup', e => {
-    if (!touchPress || touchPress.pointerId !== e.pointerId) return;
-    if (touchPress.long) {
-      suppressClickUntil = Date.now() + 500;
-    } else if (e.pointerType === 'touch' || e.pointerType === 'pen') {
-      // Open on touch release instead of waiting for the synthesized click.
-      suppressClickIdx = touchPress.i;
-      suppressClickUntil = Date.now() + 1200;
-      onLeft(touchPress.i);
-    }
+  // never leaves the long-press timer armed. touchend is a fallback for Android
+  // browsers that delay or drop pointerup.
+  function releaseTouchPress(e) {
+    const press = touchPress;
+    if (!press) return;
+    if (e.type === 'pointerup' && press.pointerId !== e.pointerId) return;
     cancelTouchPress();
-  }, true);
+    if (press.long) {
+      suppressClickUntil = Date.now() + 500;
+    } else if (e.type === 'touchend' || e.pointerType === 'touch' || e.pointerType === 'pen') {
+      // Open on release instead of waiting for a possibly delayed synthesized click.
+      suppressClickIdx = press.i;
+      suppressClickUntil = Date.now() + 1200;
+      onLeft(press.i);
+    }
+  }
+  window.addEventListener('pointerup', releaseTouchPress, true);
+  window.addEventListener('touchend', releaseTouchPress, true);
   window.addEventListener('pointercancel', cancelTouchPress, true);
+  window.addEventListener('touchcancel', cancelTouchPress, true);
 
   // Suppress native context menu on board gaps, outline edges and paused overlay.
   boardEl.addEventListener('contextmenu', e => e.preventDefault());
