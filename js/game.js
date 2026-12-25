@@ -106,6 +106,13 @@
     touchPress = null;
   }
 
+  function clearDocSelection() {
+    try {
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount) sel.removeAllRanges();
+    } catch (_) {}
+  }
+
   function bindCellInput(el, i) {
     el.addEventListener('click', e => {
       if (suppressClickIdx === i && Date.now() < suppressClickUntil) {
@@ -126,6 +133,7 @@
     });
     el.addEventListener('pointerdown', e => {
       if ((e.pointerType !== 'touch' && e.pointerType !== 'pen') || e.button !== 0) return;
+      clearDocSelection();
       cancelTouchPress();
       if (!e.isPrimary) return;
       touchContextUntil = Date.now() + 1400;
@@ -1694,6 +1702,14 @@
 
   // Suppress native context menu on board gaps, outline edges and paused overlay.
   boardEl.addEventListener('contextmenu', e => e.preventDefault());
+  // Some mobile browsers still start a text selection on long press/drag even
+  // with user-select:none. Cells and buttons are controls, not selectable text.
+  const isEditableTarget = target => {
+    const el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+    return !!(el && el.closest && el.closest('input, textarea, [contenteditable="true"]'));
+  };
+  document.addEventListener('selectstart', e => { if (!isEditableTarget(e.target)) e.preventDefault(); });
+  document.addEventListener('dragstart', e => { if (!isEditableTarget(e.target)) e.preventDefault(); });
   $('flagModeBtn').addEventListener('click', () => {
     setFlagMode(!flagMode);
     setStatus(flagMode

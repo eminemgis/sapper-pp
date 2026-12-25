@@ -12,15 +12,34 @@
     --cell: 32px;
   }
   * { box-sizing: border-box; }
-  html { scrollbar-gutter: stable; }
+  html {
+    scrollbar-gutter: stable;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
   body {
     margin: 0;
     min-height: 100vh;
     background: radial-gradient(1200px 600px at 50% -10%, var(--bg-glow) 0%, var(--bg) 60%);
     color: var(--text);
     font: 14px/1.45 "Segoe UI", Roboto, Arial, sans-serif;
+    -webkit-user-select: none;
     user-select: none;
+    -webkit-touch-callout: none;
     overflow-y: scroll;
+  }
+  button, .cell, #board, #board * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input, textarea {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
   .app { max-width: 1400px; margin: 0 auto; padding: 24px 20px 40px; }
   header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -253,7 +272,7 @@
   /* Seed, share, accessibility, hints */
   .seed-value { font-family: ui-monospace, Consolas, monospace; font-size:12px !important; overflow:hidden; text-overflow:ellipsis; max-width:120px; cursor:pointer; }
   .tool-group { display:inline-flex; align-items:center; gap:5px; padding:4px 7px; border:1px solid var(--line); border-radius:8px; background:#0d1117; }
-  .tool-group input[type=text] { width:82px; padding:4px 6px; background:#0b0f14; border:1px solid var(--line); border-radius:5px; color:var(--text); font-size:12px; user-select:text; }
+  .tool-group input[type=text] { width:82px; padding:4px 6px; background:#0b0f14; border:1px solid var(--line); border-radius:5px; color:var(--text); font-size:12px; -webkit-user-select:text; user-select:text; }
   .tool-group input[type=range] { width:78px; accent-color:#58a6ff; }
   .tool-group button { padding:4px 7px; font-size:12px; }
   .tool-label { color:var(--muted); font-size:11px; min-width:32px; }
