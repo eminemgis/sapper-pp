@@ -43,6 +43,7 @@
   let flagMode = false;
   let activeChallenge = null;
   let touchPress = null, suppressClickIdx = -1, suppressClickUntil = 0, touchContextUntil = 0;
+  let lastTouchDownAt = 0, reviewToken = 0;
 
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
 
@@ -153,6 +154,7 @@
       if ((e.pointerType !== 'touch' && e.pointerType !== 'pen') || e.button !== 0) return;
       const i = cellIndexFromEvent(e);
       if (i < 0) return;
+      lastTouchDownAt = Date.now();
       clearDocSelection();
       cancelTouchPress();
       if (!e.isPrimary) return;
@@ -173,6 +175,9 @@
       touchPress = press;
     });
     boardEl.addEventListener('mouseover', e => {
+      // Android dispatches compatibility mouse events after touch; ignore them
+      // so they do not move the cursor or re-run hint work before/after the tap.
+      if ((e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) || Date.now() - lastTouchDownAt < 400) return;
       const el = e.target && e.target.closest ? e.target.closest('.cell') : null;
       if (!el || el.contains(e.relatedTarget)) return;
       const i = Number(el.dataset.i);
@@ -182,6 +187,7 @@
 
   function initRound(restore) {
     cfg = currentRoundCfg();
+    reviewToken++;
     clearInterval(timerId); timerId = null;
     cancelTouchPress();
     if (runSnapshotTimer) { clearTimeout(runSnapshotTimer); runSnapshotTimer = null; }
@@ -859,25 +865,19 @@
     setComboFill(0);
     A.beep(140, .18, 'sawtooth', .08);
     setTimeout(() => A.beep(90, .3, 'sawtooth', .06), 160);
-    const firstOpen = history.find(e => e.k === 'open');
-    const board = C.generateBoard(seed, cfg.w, cfg.h, cfg.mines, firstOpen ? firstOpen.i : undefined);
-    reviewData = V.reviewMistake({ board, w: cfg.w, h: cfg.h, mines: cfg.mines, history, fatalIdx: idx });
-    $('reviewBtn').style.display = reviewData ? '' : 'none';
-    if (reviewData && reviewData.fatalIdx != null) saveTrainerFromReview();
-    const tip = reviewData && reviewData.hint ? ' Нажмите «🔎 Разбор» или «Тренажёр», чтобы разобрать упущенный ход.' : '';
     recordFinish(false);
     if (mode === 'run') {
       persistInventoryFromRound();
       if (runScore > S.getRunBest()) S.setRunBest(runScore);
       S.clearRun();
       updateHud();
-      setStatus(`💥 Мина. Забег окончен на раунде ${runRound + 1}/10. Счёт забега: ${runScore}.${tip}`, 'lose');
+      setStatus(`💥 Мина. Забег окончен на раунде ${runRound + 1}/10. Счёт забега: ${runScore}.`, 'lose');
       showRunResult(false);
     } else {
       if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
       if (isDaily) updateDailyBadge();
       updateHud();
-      setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».' + tip, 'lose');
+      setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».', 'lose');
       if (activeChallenge || urlRes) {
         $('resultTitle').textContent = '💥 Подрыв';
         $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}`;
@@ -887,6 +887,26 @@
         $('resultOverlay').classList.add('show');
       }
     }
+    // The exact solver for the post-mortem can take tens of milliseconds on
+    // large boards. Run it after the loss UI has painted so the final tap and
+    // mine reveal stay responsive.
+    const token = reviewToken;
+    const finishReview = () => {
+      if (token !== reviewToken) return;
+      const firstOpen = history.find(e => e.k === 'open');
+      const board = C.generateBoard(seed, cfg.w, cfg.h, cfg.mines, firstOpen ? firstOpen.i : undefined);
+      reviewData = V.reviewMistake({ board, w: cfg.w, h: cfg.h, mines: cfg.mines, history, fatalIdx: idx });
+      $('reviewBtn').style.display = reviewData ? '' : 'none';
+      if (reviewData && reviewData.fatalIdx != null) saveTrainerFromReview();
+      if (reviewData && reviewData.hint) {
+        const st = $('status');
+        if (st.textContent.indexOf('Разбор') === -1 && st.textContent.indexOf('Тренажёр') === -1) {
+          st.textContent += ' Нажмите «🔎 Разбор» или «Тренажёр», чтобы разобрать упущенный ход.';
+        }
+      }
+    };
+    if (document.hidden) setTimeout(finishReview, 0);
+    else requestAnimationFrame(() => setTimeout(finishReview, 0));
   }
   function checkWin() {
     const safeTotal = cfg.w * cfg.h - cfg.mines;
