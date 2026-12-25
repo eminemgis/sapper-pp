@@ -82,16 +82,22 @@
     if (mode === 'run') { runScanners = scanners; runShields = shields; runSafe = safeOpens; }
   }
 
+  let lastFitKey = '';
   function fitBoardCell() {
     const panel = boardEl.parentElement;
     if (!panel) return;
+    const mobile = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
+    // Mobile browsers fire resize when the address bar hides/shows; skip the
+    // layout write when nothing that affects the board size actually changed.
+    const key = panel.clientWidth + ':' + p.boardScale + ':' + cfg.w + 'x' + cfg.h + ':' + cfg.cell + ':' + (mobile ? 1 : 0);
+    if (key === lastFitKey) return;
+    lastFitKey = key;
     const style = getComputedStyle(panel);
     const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
     const avail = Math.max(240, panel.clientWidth - pad - 4);
     const gap = 2;
     const maxByWidth = Math.floor((avail - gap * (cfg.w - 1)) / cfg.w);
     const desired = Math.round(cfg.cell * p.boardScale);
-    const mobile = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
     // Keep touch targets usable: medium and large fields may scroll instead of
     // shrinking cells to 10–18 px. The scale slider can also zoom past the fit.
     const size = mobile
@@ -113,8 +119,17 @@
     } catch (_) {}
   }
 
-  function bindCellInput(el, i) {
-    el.addEventListener('click', e => {
+  function cellIndexFromEvent(e) {
+    const el = e.target && e.target.closest ? e.target.closest('.cell') : null;
+    if (!el || !boardEl.contains(el)) return -1;
+    const i = Number(el.dataset.i);
+    return Number.isInteger(i) ? i : -1;
+  }
+
+  function bindBoardInput() {
+    boardEl.addEventListener('click', e => {
+      const i = cellIndexFromEvent(e);
+      if (i < 0) return;
       if (suppressClickIdx === i && Date.now() < suppressClickUntil) {
         suppressClickUntil = 0;
         e.preventDefault();
@@ -123,16 +138,20 @@
       }
       onLeft(i);
     });
-    el.addEventListener('contextmenu', e => {
+    boardEl.addEventListener('contextmenu', e => {
       e.preventDefault();
+      const i = cellIndexFromEvent(e);
+      if (i < 0) return;
       const fromTouch = e.pointerType === 'touch' || e.pointerType === 'pen' ||
         !!(e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents);
       // Android emits contextmenu for the same long press handled below.
       if (fromTouch || Date.now() < touchContextUntil) return;
       onRight(i);
     });
-    el.addEventListener('pointerdown', e => {
+    boardEl.addEventListener('pointerdown', e => {
       if ((e.pointerType !== 'touch' && e.pointerType !== 'pen') || e.button !== 0) return;
+      const i = cellIndexFromEvent(e);
+      if (i < 0) return;
       clearDocSelection();
       cancelTouchPress();
       if (!e.isPrimary) return;
@@ -152,12 +171,20 @@
       }, 480);
       touchPress = press;
     });
+    boardEl.addEventListener('mouseover', e => {
+      const el = e.target && e.target.closest ? e.target.closest('.cell') : null;
+      if (!el || el.contains(e.relatedTarget)) return;
+      const i = Number(el.dataset.i);
+      if (Number.isInteger(i)) setCursor(i);
+    });
   }
 
   function initRound(restore) {
     cfg = currentRoundCfg();
     clearInterval(timerId); timerId = null;
     cancelTouchPress();
+    if (runSnapshotTimer) { clearTimeout(runSnapshotTimer); runSnapshotTimer = null; }
+    lastFitKey = '';
     boardEl.innerHTML = '';
     boardEl.style.gridTemplateColumns = `repeat(${cfg.w}, var(--cell))`;
     boardEl.style.setProperty('--cell', cfg.cell + 'px');
@@ -192,8 +219,6 @@
       el.className = 'cell';
       el.dataset.i = i;
       el.setAttribute('role', 'gridcell');
-      bindCellInput(el, i);
-      el.addEventListener('mouseenter', () => setCursor(i));
       boardEl.appendChild(el);
       const c = { mine: false, open: false, flag: false, adj: 0, scan: '', treasure: false, defused: false, el };
       if (restore && restore.cells && restore.cells[i]) {
@@ -295,6 +320,11 @@
     // transform is compositor-only; animating width relayouts the page 10 times/sec.
     $('comboFill').style.transform = 'scaleX(' + (v / 100) + ')';
   }
+  function setText(id, value) {
+    const el = $(id);
+    const s = String(value);
+    if (el.textContent !== s) el.textContent = s;
+  }
   function startTimer() {
     lastTickAt = Date.now();
     timerId = setInterval(() => {
@@ -304,7 +334,7 @@
       if (ticks % 10 === 0) {
         elapsed++;
         if (mode === 'run') runStats.time++;
-        if (!document.hidden) $('timeVal').textContent = C.fmtTime(elapsed);
+        if (!document.hidden) setText('timeVal', C.fmtTime(elapsed));
       }
       if (document.hidden || combo <= 0) return;
       const left = 1 - (Date.now() - lastOpenAt) / COMBO_MS;
@@ -313,16 +343,21 @@
     }, 100);
   }
 
+  function setCellMark(el, mark) {
+    if ((el.dataset.mark || '') === mark) return;
+    if (mark) el.dataset.mark = mark; else el.removeAttribute('data-mark');
+  }
   function clearTrainingHints() {
     lastTrainKey = '';
     for (const c of cells) {
       c.el.classList.remove('teach-frame', 'prob-cell');
       const prob = c.el.querySelector('.prob');
       if (prob) prob.remove();
-      if (!c.open && c.flag) c.el.textContent = '⚑';
-      else if (!c.open && c.scan === 'safe') c.el.textContent = '·';
-      else if (!c.open && c.scan === 'mine') c.el.textContent = '!';
-      else if (!c.open) c.el.textContent = '';
+      if (c.open) setCellMark(c.el, '');
+      else if (c.flag) setCellMark(c.el, '⚑');
+      else if (c.scan === 'safe') setCellMark(c.el, '·');
+      else if (c.scan === 'mine') setCellMark(c.el, '!');
+      else setCellMark(c.el, '');
     }
   }
   function renderTrainingHints() {
@@ -349,7 +384,7 @@
       const span = document.createElement('span');
       span.className = 'prob ' + (pct >= 60 ? 'danger' : (pct <= 20 ? 'safe' : 'mid'));
       span.textContent = pct + '%';
-      c.el.textContent = '';
+      setCellMark(c.el, '');
       c.el.appendChild(span);
       c.el.classList.add('prob-cell');
     });
@@ -469,8 +504,8 @@
   function addPoints(n) {
     score += n;
     if (mode === 'run') { runBank += n; runScore += n; }
-    $('scoreVal').textContent = score;
-    if (mode === 'run') $('bankVal').textContent = runBank;
+    setText('scoreVal', score);
+    if (mode === 'run') setText('bankVal', runBank);
   }
   function defuseMine(i) {
     const c = cells[i];
@@ -861,18 +896,22 @@
     if (conflictSet.has(i)) cls.push('conflict');
     if (hintTarget && hintTarget.index === i) cls.push(hintTarget.kind === 'safe' ? 'hint-safe' : 'hint-mine');
     if (explainSourceIdx === i || (hintTarget && hintTarget.sourceIdx === i)) cls.push('reason-src');
-    el.className = cls.join(' ');
+    const clsStr = cls.join(' ');
+    if (el.className !== clsStr) el.className = clsStr;
+    let mark = '';
     if (c.open) {
-      if (c.defused) el.textContent = '🛡';
-      else if (c.mine) el.textContent = '💣';
-      else if (c.treasure) el.textContent = '⭐';
-      else el.textContent = c.adj || '';
+      if (c.defused) mark = '🛡';
+      else if (c.mine) mark = '💣';
+      else if (c.treasure) mark = '⭐';
+      else mark = c.adj ? String(c.adj) : '';
     } else {
-      el.textContent = c.flag ? '⚑' : (c.scan === 'safe' ? '·' : (c.scan === 'mine' ? '!' : ''));
+      mark = c.flag ? '⚑' : (c.scan === 'safe' ? '·' : (c.scan === 'mine' ? '!' : ''));
     }
-    el.setAttribute('aria-label', c.open
+    setCellMark(el, mark);
+    const label = c.open
       ? (c.defused ? 'мина обезврежена' : c.mine ? 'мина' : c.treasure ? 'сокровище' : c.adj ? `${c.adj} мин рядом` : 'пусто')
-      : (c.flag ? 'флаг' : c.scan === 'mine' ? 'сканер: мина' : c.scan === 'safe' ? 'сканер: безопасно' : 'закрыто'));
+      : (c.flag ? 'флаг' : c.scan === 'mine' ? 'сканер: мина' : c.scan === 'safe' ? 'сканер: безопасно' : 'закрыто');
+    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
   }
 
   function updateDailyBadge() {
@@ -884,28 +923,32 @@
     const shieldsShow = mode === 'run' ? runShields : shields;
     const scannersShow = mode === 'run' ? runScanners : scanners;
     const safeShow = mode === 'run' ? runSafe : safeOpens;
-    $('timeVal').textContent = C.fmtTime(elapsed);
-    $('minesVal').textContent = Math.max(0, cfg.mines - flagCount);
-    $('scoreVal').textContent = score;
-    $('comboVal').textContent = '×' + Math.max(1, combo);
-    $('scannerVal').textContent = scannersShow;
-    $('scanCount').textContent = scannersShow;
-    $('shieldVal').textContent = shieldsShow;
-    $('bankVal').textContent = runBank;
-    $('lifeVal').textContent = runExtraLife + '/1';
-    $('safeCount').textContent = safeShow;
-    $('treasureVal').textContent = treasuresFound + '/' + treasuresTotal;
+    setText('timeVal', C.fmtTime(elapsed));
+    setText('minesVal', Math.max(0, cfg.mines - flagCount));
+    setText('scoreVal', score);
+    setText('comboVal', '×' + Math.max(1, combo));
+    setText('scannerVal', scannersShow);
+    setText('scanCount', scannersShow);
+    setText('shieldVal', shieldsShow);
+    setText('bankVal', runBank);
+    setText('lifeVal', runExtraLife + '/1');
+    setText('safeCount', safeShow);
+    setText('treasureVal', treasuresFound + '/' + treasuresTotal);
     const best = mode === 'run' ? Math.max(S.getRunBest(), runScore) : Math.max(S.getBest('classic', diffKey), score);
-    $('bestVal').textContent = best;
-    $('seedVal').textContent = seed ? (mode === 'run' ? `${runBaseSeed} · r${runRound + 1}` : seed) : '—';
-    if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
-    $('safeBtn').disabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused);
-    $('scanBtn').disabled = (scannersShow <= 0 || ended || paused);
-    $('hintBtn').disabled = (!started || ended || paused);
-    $('pauseBtn').style.display = mode === 'run' ? '' : 'none';
+    setText('bestVal', best);
+    setText('seedVal', seed ? (mode === 'run' ? `${runBaseSeed} · r${runRound + 1}` : seed) : '—');
+    if (mode === 'run') setText('roundVal', `${runRound + 1}/10`);
+    const safeDisabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused);
+    if ($('safeBtn').disabled !== safeDisabled) $('safeBtn').disabled = safeDisabled;
+    const scanDisabled = (scannersShow <= 0 || ended || paused);
+    if ($('scanBtn').disabled !== scanDisabled) $('scanBtn').disabled = scanDisabled;
+    const hintDisabled = (!started || ended || paused);
+    if ($('hintBtn').disabled !== hintDisabled) $('hintBtn').disabled = hintDisabled;
+    const pauseDisplay = mode === 'run' ? '' : 'none';
+    if ($('pauseBtn').style.display !== pauseDisplay) $('pauseBtn').style.display = pauseDisplay;
     if (trainMode) renderTrainingHints();
     renderConflicts();
-    if (mode === 'run' && started && !ended) saveRunSnapshot();
+    if (mode === 'run' && started && !ended) scheduleRunSnapshot();
   }
 
   function setStatus(text, kind) {
@@ -916,7 +959,16 @@
   }
 
   // ---------- Run resume ----------
+  let runSnapshotTimer = null;
+  function scheduleRunSnapshot() {
+    if (runSnapshotTimer) return;
+    runSnapshotTimer = setTimeout(() => {
+      runSnapshotTimer = null;
+      if (mode === 'run' && started && !ended) saveRunSnapshot('playing');
+    }, 350);
+  }
   function saveRunSnapshot(phase) {
+    if (runSnapshotTimer) { clearTimeout(runSnapshotTimer); runSnapshotTimer = null; }
     S.saveRun({
       version: 1, phase: phase || 'playing', runRound, runBank, runScore,
       runShields, runScanners, runSafe, runExtraLife, runLifeBoughtThisShop,
@@ -1700,6 +1752,8 @@
   window.addEventListener('pointercancel', cancelTouchPress, true);
   window.addEventListener('touchcancel', cancelTouchPress, true);
 
+  // One delegated listener set for the whole board instead of four closures per cell.
+  bindBoardInput();
   // Suppress native context menu on board gaps, outline edges and paused overlay.
   boardEl.addEventListener('contextmenu', e => e.preventDefault());
   // Some mobile browsers still start a text selection on long press/drag even
@@ -1854,11 +1908,13 @@
     clearTimeout(resizeT);
     resizeT = setTimeout(fitBoardCell, 60);
   });
-  window.addEventListener('beforeunload', () => {
+  function flushRunOnLeave() {
     if (mode !== 'run') return;
     if (started && !ended) saveRunSnapshot('playing');
     else if ($('shopOverlay').classList.contains('show')) saveRunSnapshot('shop');
-  });
+  }
+  window.addEventListener('beforeunload', flushRunOnLeave);
+  window.addEventListener('pagehide', flushRunOnLeave);
 
   function spawnTitleSparks(el) {
     const r = el.getBoundingClientRect();
