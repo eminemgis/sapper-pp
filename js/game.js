@@ -39,6 +39,7 @@
   let history = [], reviewData = null;
   let lastResult = null;
   let boardVersion = 0, lastTrainKey = '';
+  let trainFrameCells = [], trainProbCells = [], trainProbs = null, trainProbsKey = '';
   let flagMode = false;
   let activeChallenge = null;
   let touchPress = null, suppressClickIdx = -1, suppressClickUntil = 0, touchContextUntil = 0;
@@ -184,10 +185,33 @@
     clearInterval(timerId); timerId = null;
     cancelTouchPress();
     if (runSnapshotTimer) { clearTimeout(runSnapshotTimer); runSnapshotTimer = null; }
+    // Reset hint tracking before the old board is replaced; the old elements
+    // no longer need cleanup.
+    trainFrameCells = [];
+    trainProbCells = [];
+    trainProbs = null;
+    trainProbsKey = '';
+    lastTrainKey = '';
     lastFitKey = '';
-    boardEl.innerHTML = '';
+    // Compute the final cell size before inserting cells: the board panel width
+    // does not depend on board content, so this avoids a forced style/layout
+    // inside requestAnimationFrame and a second style pass after the resize.
+    fitBoardCell();
     boardEl.style.gridTemplateColumns = `repeat(${cfg.w}, var(--cell))`;
-    boardEl.style.setProperty('--cell', cfg.cell + 'px');
+    const count = cfg.w * cfg.h;
+    const oldCells = cells;
+    const reuse = oldCells.length === count && oldCells[0] && oldCells[0].el &&
+      oldCells[0].el.parentElement === boardEl;
+    if (reuse) {
+      const floats = boardEl.querySelectorAll('.float');
+      for (let i = 0; i < floats.length; i++) floats[i].remove();
+    } else {
+      let html = '';
+      for (let i = 0; i < count; i++) {
+        html += '<button type="button" class="cell" data-i="' + i + '" role="gridcell"></button>';
+      }
+      boardEl.innerHTML = html;
+    }
     cells = [];
     started = restore ? !!restore.started : false;
     ended = false;
@@ -213,20 +237,26 @@
     setScanArmed(false);
     applyInventoryToRound();
 
-    for (let i = 0; i < cfg.w * cfg.h; i++) {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.className = 'cell';
-      el.dataset.i = i;
-      el.setAttribute('role', 'gridcell');
-      boardEl.appendChild(el);
+    const nextCells = new Array(count);
+    const children = boardEl.children;
+    for (let i = 0; i < count; i++) {
+      const el = reuse ? oldCells[i].el : children[i];
+      if (reuse) {
+        // Reuse the existing buttons on same-size boards instead of removing
+        // and recreating hundreds of DOM nodes on every new game.
+        if (el.className !== 'cell') el.className = 'cell';
+        if (el.hasAttribute('data-mark')) el.removeAttribute('data-mark');
+        if (el.hasAttribute('aria-label')) el.removeAttribute('aria-label');
+        if (el.firstChild) el.textContent = '';
+      }
       const c = { mine: false, open: false, flag: false, adj: 0, scan: '', treasure: false, defused: false, el };
       if (restore && restore.cells && restore.cells[i]) {
         Object.assign(c, restore.cells[i]);
         c.el = el;
       }
-      cells.push(c);
+      nextCells[i] = c;
     }
+    cells = nextCells;
 
     syncModeUI();
     document.querySelectorAll('#difficulty button').forEach(b => b.classList.toggle('on', b.dataset.diff === diffKey));
@@ -234,7 +264,7 @@
     setStatus(`${label}: поле ${cfg.w}×${cfg.h}, мин ${cfg.mines}. ${mode === 'run' ? 'Очки идут в банк. Поражение без щита — конец забега.' : 'Первый клик безопасен.'}`);
     updateHud();
     setCursor(restore ? (restore.cursor || 0) : Math.floor((cfg.w * cfg.h) / 2));
-    requestAnimationFrame(() => { fitBoardCell(); requestAnimationFrame(fitBoardCell); });
+    if (typeof window.ResizeObserver !== 'function') requestAnimationFrame(fitBoardCell);
     if (trainMode) renderTrainingHints();
     if (started && mode === 'run') startTimer();
   }
@@ -347,22 +377,37 @@
     if ((el.dataset.mark || '') === mark) return;
     if (mark) el.dataset.mark = mark; else el.removeAttribute('data-mark');
   }
+  function cellMark(c) {
+    if (c.open) {
+      if (c.defused) return '🛡';
+      if (c.mine) return '💣';
+      if (c.treasure) return '⭐';
+      return c.adj ? String(c.adj) : '';
+    }
+    return c.flag ? '⚑' : (c.scan === 'safe' ? '·' : (c.scan === 'mine' ? '!' : ''));
+  }
   function clearTrainingHints() {
     lastTrainKey = '';
-    for (const c of cells) {
-      c.el.classList.remove('teach-frame', 'prob-cell');
+    // Only touch cells that actually carry hint decorations: a full-board
+    // sweep on every cursor move was a visible lag source on large fields.
+    for (let k = 0; k < trainFrameCells.length; k++) {
+      const c = cells[trainFrameCells[k]];
+      if (c && c.el) c.el.classList.remove('teach-frame');
+    }
+    trainFrameCells = [];
+    for (let k = 0; k < trainProbCells.length; k++) {
+      const c = cells[trainProbCells[k]];
+      if (!c || !c.el) continue;
+      c.el.classList.remove('prob-cell');
       const prob = c.el.querySelector('.prob');
       if (prob) prob.remove();
-      if (c.open) setCellMark(c.el, '');
-      else if (c.flag) setCellMark(c.el, '⚑');
-      else if (c.scan === 'safe') setCellMark(c.el, '·');
-      else if (c.scan === 'mine') setCellMark(c.el, '!');
-      else setCellMark(c.el, '');
+      setCellMark(c.el, cellMark(c));
     }
+    trainProbCells = [];
   }
   function renderTrainingHints() {
     if (!trainMode || ended || cursor < 0) {
-      if (lastTrainKey) { clearTrainingHints(); lastTrainKey = ''; }
+      if (lastTrainKey || trainFrameCells.length || trainProbCells.length) clearTrainingHints();
       return;
     }
     // Recompute only when the cursor or the board actually changed.
@@ -371,11 +416,19 @@
     clearTrainingHints();
     lastTrainKey = key;
     const frame = C.trainingArea(cursor, cfg.w, cfg.h);
-    frame.forEach(i => { if (!cells[i].open) cells[i].el.classList.add('teach-frame'); });
-    const probs = V.calcProbabilities({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started });
     frame.forEach(i => {
       const c = cells[i];
-      if (c.open || c.flag || c.defused || c.scan) return;
+      if (c && !c.open) { c.el.classList.add('teach-frame'); trainFrameCells.push(i); }
+    });
+    const probsKey = boardVersion + ':' + (started ? 1 : 0);
+    if (!trainProbs || trainProbsKey !== probsKey) {
+      trainProbs = V.calcProbabilities({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started });
+      trainProbsKey = probsKey;
+    }
+    const probs = trainProbs;
+    frame.forEach(i => {
+      const c = cells[i];
+      if (!c || c.open || c.flag || c.defused || c.scan) return;
       const prob = probs[i];
       if (prob == null) return;
       let pct = Math.round(prob * 100);
@@ -387,6 +440,7 @@
       setCellMark(c.el, '');
       c.el.appendChild(span);
       c.el.classList.add('prob-cell');
+      trainProbCells.push(i);
     });
   }
 
@@ -898,16 +952,7 @@
     if (explainSourceIdx === i || (hintTarget && hintTarget.sourceIdx === i)) cls.push('reason-src');
     const clsStr = cls.join(' ');
     if (el.className !== clsStr) el.className = clsStr;
-    let mark = '';
-    if (c.open) {
-      if (c.defused) mark = '🛡';
-      else if (c.mine) mark = '💣';
-      else if (c.treasure) mark = '⭐';
-      else mark = c.adj ? String(c.adj) : '';
-    } else {
-      mark = c.flag ? '⚑' : (c.scan === 'safe' ? '·' : (c.scan === 'mine' ? '!' : ''));
-    }
-    setCellMark(el, mark);
+    setCellMark(el, cellMark(c));
     const label = c.open
       ? (c.defused ? 'мина обезврежена' : c.mine ? 'мина' : c.treasure ? 'сокровище' : c.adj ? `${c.adj} мин рядом` : 'пусто')
       : (c.flag ? 'флаг' : c.scan === 'mine' ? 'сканер: мина' : c.scan === 'safe' ? 'сканер: безопасно' : 'закрыто');
@@ -1908,6 +1953,19 @@
     clearTimeout(resizeT);
     resizeT = setTimeout(fitBoardCell, 60);
   });
+  if (typeof window.ResizeObserver === 'function') {
+    const panel = boardEl.parentElement;
+    if (panel) {
+      let lastPanelWidth = -1;
+      const ro = new ResizeObserver(entries => {
+        const w = entries[0].contentRect.width;
+        if (w === lastPanelWidth) return;
+        lastPanelWidth = w;
+        fitBoardCell();
+      });
+      ro.observe(panel);
+    }
+  }
   function flushRunOnLeave() {
     if (mode !== 'run') return;
     if (started && !ended) saveRunSnapshot('playing');
