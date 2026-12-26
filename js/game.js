@@ -1899,6 +1899,11 @@
   };
   document.addEventListener('selectstart', e => { if (!isEditableTarget(e.target)) e.preventDefault(); });
   document.addEventListener('dragstart', e => { if (!isEditableTarget(e.target)) e.preventDefault(); });
+  document.addEventListener('selectionchange', () => {
+    const active = document.activeElement;
+    if (isEditableTarget(active)) return;
+    clearDocSelection();
+  });
   $('flagModeBtn').addEventListener('click', () => {
     setFlagMode(!flagMode);
     setStatus(flagMode
