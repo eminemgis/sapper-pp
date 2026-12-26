@@ -38,12 +38,14 @@
   let hintTooltipTimer = null, explainSourceIdx = -1;
   let history = [], reviewData = null;
   let lastResult = null;
-  let boardVersion = 0, lastTrainKey = '';
+  let stateVersion = 0, conflictVersion = -1, lastTrainKey = '';
+  function markStateChanged() { stateVersion++; }
+  const coarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   let trainFrameCells = [], trainProbCells = [], trainProbs = null, trainProbsKey = '';
   let flagMode = false;
   let activeChallenge = null;
   let touchPress = null, suppressClickIdx = -1, suppressClickUntil = 0, touchContextUntil = 0;
-  let lastTouchDownAt = 0, reviewToken = 0;
+  let lastTouchDownAt = 0, reviewToken = 0, suppressTouchCompat = false;
 
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
 
@@ -174,15 +176,17 @@
       }, 480);
       touchPress = press;
     });
-    boardEl.addEventListener('mouseover', e => {
-      // Android dispatches compatibility mouse events after touch; ignore them
-      // so they do not move the cursor or re-run hint work before/after the tap.
-      if ((e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) || Date.now() - lastTouchDownAt < 400) return;
-      const el = e.target && e.target.closest ? e.target.closest('.cell') : null;
-      if (!el || el.contains(e.relatedTarget)) return;
-      const i = Number(el.dataset.i);
-      if (Number.isInteger(i)) setCursor(i);
-    });
+    if (!coarsePointer) {
+      boardEl.addEventListener('mouseover', e => {
+        // Android dispatches compatibility mouse events after touch; on coarse
+        // pointers we do not bind mouseover at all.
+        if ((e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) || Date.now() - lastTouchDownAt < 400) return;
+        const el = e.target && e.target.closest ? e.target.closest('.cell') : null;
+        if (!el || el.contains(e.relatedTarget)) return;
+        const i = Number(el.dataset.i);
+        if (Number.isInteger(i)) setCursor(i);
+      });
+    }
   }
 
   function initRound(restore) {
@@ -208,6 +212,7 @@
     const oldCells = cells;
     const reuse = oldCells.length === count && oldCells[0] && oldCells[0].el &&
       oldCells[0].el.parentElement === boardEl;
+    activeFloats = [];
     if (reuse) {
       const floats = boardEl.querySelectorAll('.float');
       for (let i = 0; i < floats.length; i++) floats[i].remove();
@@ -235,6 +240,7 @@
     paused = false; pauseStartedAt = 0;
     clearHint();
     conflictSet = new Set();
+    conflictVersion = -1;
     history = restore && Array.isArray(restore.history) ? restore.history : [];
     reviewData = null;
     lastResult = null;
@@ -263,6 +269,7 @@
       nextCells[i] = c;
     }
     cells = nextCells;
+    markStateChanged();
 
     syncModeUI();
     document.querySelectorAll('#difficulty button').forEach(b => b.classList.toggle('on', b.dataset.diff === diffKey));
@@ -346,15 +353,38 @@
     cells.forEach((c, i) => { c.adj = board.adj[i]; });
     board.treasures.forEach(i => { cells[i].treasure = true; });
     treasuresTotal = board.treasures.size;
+    markStateChanged();
   }
 
-  let comboFillPct = -1;
+  let comboFillPct = -1, comboAnim = null, comboAnimated = false;
+  function stopComboAnim() {
+    if (comboAnim) { comboAnim.cancel(); comboAnim = null; }
+  }
   function setComboFill(pct) {
+    stopComboAnim();
+    comboAnimated = false;
     const v = Math.round(Math.max(0, Math.min(100, pct)) * 2) / 2;
     if (v === comboFillPct) return;
     comboFillPct = v;
-    // transform is compositor-only; animating width relayouts the page 10 times/sec.
     $('comboFill').style.transform = 'scaleX(' + (v / 100) + ')';
+  }
+  function startComboFill() {
+    stopComboAnim();
+    const el = $('comboFill');
+    comboFillPct = 100;
+    el.style.transform = 'scaleX(1)';
+    // Drive the countdown with a single compositor animation instead of
+    // writing transform every 100ms (each write repainted/committed the page).
+    // The bar is a status indicator, so it keeps animating under reduce-motion.
+    if (typeof el.animate === 'function') {
+      comboAnim = el.animate(
+        [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }],
+        { duration: COMBO_MS, easing: 'linear', fill: 'forwards' }
+      );
+      comboAnimated = true;
+    } else {
+      comboAnimated = false;
+    }
   }
   function setText(id, value) {
     const el = $(id);
@@ -374,8 +404,12 @@
       }
       if (document.hidden || combo <= 0) return;
       const left = 1 - (Date.now() - lastOpenAt) / COMBO_MS;
-      setComboFill(Math.max(0, left) * 100);
-      if (left <= 0) { combo = 0; setComboFill(0); updateHud(); }
+      if (!comboAnimated) setComboFill(Math.max(0, left) * 100);
+      if (left <= 0) {
+        combo = 0;
+        setComboFill(0);
+        setText('comboVal', '×1');
+      }
     }, 100);
   }
 
@@ -417,7 +451,7 @@
       return;
     }
     // Recompute only when the cursor or the board actually changed.
-    const key = cursor + ':' + boardVersion + ':' + (started ? 1 : 0);
+    const key = cursor + ':' + stateVersion + ':' + (started ? 1 : 0);
     if (key === lastTrainKey) return;
     clearTrainingHints();
     lastTrainKey = key;
@@ -426,7 +460,7 @@
       const c = cells[i];
       if (c && !c.open) { c.el.classList.add('teach-frame'); trainFrameCells.push(i); }
     });
-    const probsKey = boardVersion + ':' + (started ? 1 : 0);
+    const probsKey = stateVersion + ':' + (started ? 1 : 0);
     if (!trainProbs || trainProbsKey !== probsKey) {
       trainProbs = V.calcProbabilities({ cells, w: cfg.w, h: cfg.h, mines: cfg.mines, started });
       trainProbsKey = probsKey;
@@ -495,14 +529,18 @@
 
   function setCursor(i) {
     if (i < 0 || i >= cells.length) return;
-    if (cursor === i) { if (trainMode) renderTrainingHints(); return; }
+    if (cursor === i) { if (trainMode && !coarsePointer) renderTrainingHints(); return; }
     // Tooltip and its source live only until the next cursor move.
     clearExplanation();
     if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.remove('cursor');
     cursor = i;
     if (cursor >= 0 && cells[cursor]) cells[cursor].el.classList.add('cursor');
-    if (trainMode) renderTrainingHints();
-    if (hintMode) explainCell(i);
+    // On touch devices a tap is an explicit action handled by onLeft/onRight;
+    // do not run hint/probability work on every pointer move.
+    if (!coarsePointer) {
+      if (trainMode) renderTrainingHints();
+      if (hintMode) explainCell(i);
+    }
   }
 
   function giveHint() {
@@ -527,6 +565,8 @@
     showHintTooltip(i, r.text);
   }
   function renderConflicts() {
+    if (conflictVersion === stateVersion) return;
+    conflictVersion = stateVersion;
     const bad = V.findConflicts({ cells, w: cfg.w, h: cfg.h, started, ended });
     const old = conflictSet;
     conflictSet = bad;
@@ -578,6 +618,7 @@
       shields = Math.max(0, shields - 1);
     }
     c.defused = true; c.open = true; c.scan = '';
+    markStateChanged();
     renderCell(i);
     popup(i, '🛡');
     A.beep(260, .08, 'square', .06);
@@ -588,6 +629,10 @@
     if ($('shopOverlay').classList.contains('show') || $('resultOverlay').classList.contains('show') || $('statsOverlay').classList.contains('show')) return;
     clearHint();
     setCursor(i);
+    if (coarsePointer) {
+      if (hintMode) explainCell(i);
+      if (trainMode) renderTrainingHints();
+    }
     if (scanArmed) { scan(i, { fromArmed: true }); return; }
     const c = cells[i];
     if (flagMode && !c.open) {
@@ -619,6 +664,7 @@
     const c = cells[i];
     c.flag = !c.flag;
     flagCount += c.flag ? 1 : -1;
+    markStateChanged();
     history.push({ k: 'flag', i, on: c.flag });
     renderCell(i);
     A.beep(c.flag ? 520 : 360, .05, 'square', .05);
@@ -654,6 +700,7 @@
   function reveal(start) {
     const queue = Array.isArray(start) ? start.slice() : [start];
     const openedList = [];
+    let treasureJingle = false;
     while (queue.length) {
       const i = queue.pop();
       const c = cells[i];
@@ -665,8 +712,7 @@
         if (mode === 'run') runStats.treasures++;
         addPoints(150);
         popup(i, '+150 ⭐');
-        A.beep(880, .09, 'sine', .08);
-        setTimeout(() => A.beep(1320, .12, 'sine', .06), 80);
+        if (!treasureJingle) { treasureJingle = true; A.beep(880, .09, 'sine', .08); }
       }
       if (c.adj === 0) {
         neighbors(i).forEach(n => {
@@ -674,16 +720,13 @@
         });
       }
     }
+    if (openedList.length) markStateChanged();
+    // One sound per reveal keeps cascades from stacking timers and oscillators.
     if (openedList.length > 1) {
-      A.beep(180, .08, 'sine', .07);
-      setTimeout(() => A.beep(280, .08, 'sine', .06), 35);
-      setTimeout(() => A.beep(420, .09, 'triangle', .055), 75);
-      setTimeout(() => A.beep(660, .11, 'triangle', .045), 120);
-      if (openedList.length >= 8) setTimeout(() => A.beep(880, .12, 'sine', .04), 170);
-    } else {
+      A.beep(treasureJingle ? 660 : 280, .11, 'triangle', .055);
+    } else if (!treasureJingle) {
       const pitch = 460 + Math.min(combo, 8) * 35;
       A.beep(pitch, .08, 'triangle', .07);
-      setTimeout(() => A.beep(pitch * 1.45, .06, 'sine', .04), 35);
     }
     return openedList;
   }
@@ -695,8 +738,11 @@
     if (combo > runStats.maxCombo) runStats.maxCombo = combo;
     addPoints(10 * Math.max(1, combo));
     if (combo > 1) popup(cursor, `×${combo}`);
+    startComboFill();
     updateHud();
   }
+  let activeFloats = [];
+  const MAX_FLOATS = 6;
   function popup(i, text) {
     const c = cells[i]; if (!c) return;
     const el = c.el;
@@ -710,7 +756,17 @@
     q.style.left = ((i % cfg.w) * (size + gap) + 4) + 'px';
     q.style.top = (Math.floor(i / cfg.w) * (size + gap) - 2) + 'px';
     boardEl.appendChild(q);
-    setTimeout(() => q.remove(), 850);
+    activeFloats.push(q);
+    while (activeFloats.length > MAX_FLOATS) {
+      const old = activeFloats.shift();
+      if (old && old.parentNode) old.remove();
+    }
+    setTimeout(() => {
+      if (q.parentNode) q.remove();
+      const k = activeFloats.indexOf(q);
+      if (k >= 0) activeFloats.splice(k, 1);
+    }, 850);
+    // Keep gameplay feedback animated even when reduce-motion is enabled.
     el.classList.add('pop');
     setTimeout(() => el.classList.remove('pop'), 180);
   }
@@ -759,6 +815,7 @@
     if (c.scan) { setStatus('Эта клетка уже просканирована.'); return; }
     clearHint();
     c.scan = c.mine ? 'mine' : 'safe';
+    markStateChanged();
     history.push({ k: 'scan', i, res: c.scan });
     scanners--;
     if (mode === 'run') { runScanners = scanners; runStats.scansUsed++; }
@@ -842,10 +899,11 @@
 
   function lose(idx) {
     ended = true;
+    conflictVersion = -1;
     clearInterval(timerId);
     if (idx !== undefined && cells[idx]) {
       cells[idx].el.classList.add('mine-hit');
-      if (!cells[idx].open) { cells[idx].open = true; renderCell(idx); }
+      if (!cells[idx].open) { cells[idx].open = true; markStateChanged(); renderCell(idx); }
     }
     if (mode === 'run' && runExtraLife > 0) {
       runExtraLife = 0;
@@ -859,7 +917,7 @@
       return;
     }
     cells.forEach((c, i) => {
-      if (c.mine && !c.open) { c.open = true; renderCell(i); }
+      if (c.mine && !c.open) { c.open = true; markStateChanged(); renderCell(i); }
       else if (c.flag && !c.mine) cells[i].el.classList.add('wrong');
     });
     setComboFill(0);
@@ -912,11 +970,14 @@
     const safeTotal = cfg.w * cfg.h - cfg.mines;
     if (openedCount !== safeTotal) return;
     ended = true;
+    conflictVersion = -1;
     clearInterval(timerId);
     const timeBonus = Math.max(0, 300 - elapsed * 3);
     const scanBonus = scanners * 75;
     addPoints(timeBonus + scanBonus);
-    cells.forEach((c, i) => { if (c.mine && !c.flag && !c.defused) { c.flag = true; flagCount++; renderCell(i); } });
+    let flagsMarked = false;
+    cells.forEach((c, i) => { if (c.mine && !c.flag && !c.defused) { c.flag = true; flagCount++; flagsMarked = true; renderCell(i); } });
+    if (flagsMarked) markStateChanged();
     setComboFill(0);
     combo = 0;
     persistInventoryFromRound();
@@ -956,7 +1017,6 @@
 
   function renderCell(i) {
     const c = cells[i], el = c.el;
-    boardVersion++;
     const cls = ['cell'];
     if (c.open) cls.push('open');
     if (c.mine && c.open && !c.defused) cls.push('mine');
@@ -1799,21 +1859,31 @@
   // never leaves the long-press timer armed. touchend is a fallback for Android
   // browsers that delay or drop pointerup.
   function releaseTouchPress(e) {
+    // The cell action already ran on pointerup/touchend. Canceling the
+    // Android compatibility mouse events avoids a synthetic click (and its
+    // forced hit-test + style/layout pass) right after the board changed.
+    if (e.type === 'touchend' && suppressTouchCompat) {
+      suppressTouchCompat = false;
+      if (e.cancelable) e.preventDefault();
+    }
     const press = touchPress;
     if (!press) return;
     if (e.type === 'pointerup' && press.pointerId !== e.pointerId) return;
     cancelTouchPress();
     if (press.long) {
       suppressClickUntil = Date.now() + 500;
+      if (e.type === 'pointerup') suppressTouchCompat = true;
     } else if (e.type === 'touchend' || e.pointerType === 'touch' || e.pointerType === 'pen') {
       // Open on release instead of waiting for a possibly delayed synthesized click.
       suppressClickIdx = press.i;
       suppressClickUntil = Date.now() + 1200;
+      if (e.type === 'pointerup') suppressTouchCompat = true;
+      else if (e.cancelable) e.preventDefault();
       onLeft(press.i);
     }
   }
   window.addEventListener('pointerup', releaseTouchPress, true);
-  window.addEventListener('touchend', releaseTouchPress, true);
+  window.addEventListener('touchend', releaseTouchPress, { capture: true, passive: false });
   window.addEventListener('pointercancel', cancelTouchPress, true);
   window.addEventListener('touchcancel', cancelTouchPress, true);
 
@@ -1973,11 +2043,6 @@
   }
   $('sideToggle').addEventListener('click', toggleSide);
 
-  let resizeT = null;
-  window.addEventListener('resize', () => {
-    clearTimeout(resizeT);
-    resizeT = setTimeout(fitBoardCell, 60);
-  });
   if (typeof window.ResizeObserver === 'function') {
     const panel = boardEl.parentElement;
     if (panel) {
@@ -1990,6 +2055,12 @@
       });
       ro.observe(panel);
     }
+  } else {
+    let resizeT = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeT);
+      resizeT = setTimeout(fitBoardCell, 60);
+    });
   }
   function flushRunOnLeave() {
     if (mode !== 'run') return;
@@ -2029,7 +2100,7 @@
     setTimeout(() => el.classList.remove('boom'), 600);
   }
   setInterval(() => {
-    if (document.hidden || window.matchMedia('(pointer: coarse), (max-width: 760px)').matches) return;
+    if (document.hidden) return;
     boomTitleLetter();
     if (Math.random() < 0.25) setTimeout(boomTitleLetter, 140);
   }, 2200);
