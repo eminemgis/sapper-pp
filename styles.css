@@ -142,7 +142,13 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
     cursor: pointer; line-height: 1; contain: layout style;
   }
-  .cell::before { content: attr(data-mark); }
+  .cell::before {
+    content: attr(data-mark);
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
   .cell:hover:not(.open):not(.flag) { background: linear-gradient(180deg, #465164, #394252); }
   .cell.open { background: #141a22; border-color: #252d38; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); cursor: default; }
   .cell.mine { background: #5a1f28; border-color: #b33; }
@@ -160,6 +166,14 @@
     font-size: calc(var(--cell) * 0.28); font-weight:700; line-height:1;
     color:#ffd866; text-shadow: 0 1px 2px rgba(0,0,0,.9);
     pointer-events:none; padding:1px;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  #board .prob {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   .cell .prob.safe { color:#7ee787; }
   .cell .prob.danger { color:#ff7b72; }
