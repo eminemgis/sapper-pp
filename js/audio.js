@@ -8,9 +8,7 @@
   const p = Sapper.prefs;
   const bgMusic = $('bgMusic');
   let audioCtx = null, musicStarted = false, shuffleBag = [];
-  let musicDuckTimer = null;
   const SFX_BOOST = 4;
-  const MUSIC_DUCK = 0.5;
 
   function trackName(src) {
     try { return decodeURIComponent(src.split('/').pop().replace(/\.mp3$/i, '')); } catch (_) { return src; }
@@ -148,15 +146,6 @@
     } catch (_) {}
     return audioCtx;
   }
-  function duckMusic() {
-    if (!bgMusic || bgMusic.paused || !p.musicOn) return;
-    bgMusic.volume = p.musicVolume * MUSIC_DUCK;
-    if (musicDuckTimer) clearTimeout(musicDuckTimer);
-    musicDuckTimer = setTimeout(() => {
-      musicDuckTimer = null;
-      if (bgMusic) bgMusic.volume = p.musicVolume;
-    }, 180);
-  }
   function beep(freq, dur, type, vol) {
     if (!p.soundOn) return;
     try {
@@ -171,7 +160,6 @@
       g.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + dur);
       o.connect(g); g.connect(ctx.destination);
       o.start(); o.stop(ctx.currentTime + dur);
-      duckMusic();
     } catch (_) {}
   }
   function beepWin() {
