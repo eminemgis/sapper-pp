@@ -8,6 +8,9 @@
   const p = Sapper.prefs;
   const bgMusic = $('bgMusic');
   let audioCtx = null, musicStarted = false, shuffleBag = [];
+  let musicDuckTimer = null;
+  const SFX_BOOST = 4;
+  const MUSIC_DUCK = 0.5;
 
   function trackName(src) {
     try { return decodeURIComponent(src.split('/').pop().replace(/\.mp3$/i, '')); } catch (_) { return src; }
@@ -145,6 +148,15 @@
     } catch (_) {}
     return audioCtx;
   }
+  function duckMusic() {
+    if (!bgMusic || bgMusic.paused || !p.musicOn) return;
+    bgMusic.volume = p.musicVolume * MUSIC_DUCK;
+    if (musicDuckTimer) clearTimeout(musicDuckTimer);
+    musicDuckTimer = setTimeout(() => {
+      musicDuckTimer = null;
+      if (bgMusic) bgMusic.volume = p.musicVolume;
+    }, 180);
+  }
   function beep(freq, dur, type, vol) {
     if (!p.soundOn) return;
     try {
@@ -152,11 +164,14 @@
       if (!ctx) return;
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = type; o.frequency.value = freq;
-      const v = Math.max(0.0001, (vol || 0.05) * p.sfxVolume);
+      // SFX are short blips with low base volumes; boost them so they stay
+      // audible over background music on phone speakers.
+      const v = Math.max(0.0001, Math.min(0.9, (vol || 0.05) * p.sfxVolume * SFX_BOOST));
       g.gain.setValueAtTime(v, ctx.currentTime);
       g.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + dur);
       o.connect(g); g.connect(ctx.destination);
       o.start(); o.stop(ctx.currentTime + dur);
+      duckMusic();
     } catch (_) {}
   }
   function beepWin() {
@@ -178,10 +193,6 @@
     applyMusicState();
     applySfxUi();
     if (!mobile) startMusicIfNeeded();
-    if (mobile && localStorage.getItem('sapper-plus-sfx-choice') === null) {
-      p.soundOn = false;
-      applySfxUi();
-    }
     if (!mobile) {
       const unlock = () => startMusicIfNeeded();
       window.addEventListener('pointerdown', unlock, { passive: true });
