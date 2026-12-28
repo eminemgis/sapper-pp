@@ -545,6 +545,24 @@
     ok(Cloud.planCoopAction(Object.assign({}, base, { status: 'won' }), 'u1', { kind: 'pass' }, 39).error, 'finished room rejects actions');
   });
 
+  test('кооператив: личные очки за открытия и сокровища', () => {
+    const C = Sapper.core;
+    eq(C.coopRevealPoints('open', 1, 0, 0), 10);
+    eq(C.coopRevealPoints('open', 5, 0, 0), 14, 'extra cells give +1 each');
+    eq(C.coopRevealPoints('open', 30, 0, 0), 20, 'extra cells are capped at +10');
+    eq(C.coopRevealPoints('safe', 2, 0, 0), 11);
+    eq(C.coopRevealPoints('chord', 4, 1, 0), 168, 'chord base 15 + 3 extra + treasure 150');
+    eq(C.coopRevealPoints('chord', 2, 0, 2), 32, 'chord 15 + 1 extra + two defused mines 16');
+    eq(C.coopRevealPoints('open', 0, 1, 0), 0, 'no treasure points without safe cells opened');
+    eq(C.coopRevealPoints('open', 0, 0, 1), 8, 'defused mine gives +8');
+    eq(C.coopRevealPoints('open', 0, 0, 0), 0);
+    eq(C.COOP_SCORE.flagCorrect, 5);
+    eq(C.COOP_SCORE.flagWrong, -5);
+    eq(C.COOP_SCORE.scan, 4);
+    eq(C.COOP_SCORE.secondChance, -3);
+    eq(C.COOP_SCORE.fatal, -10);
+  });
+
   // --- runner ---
   const list = document.getElementById('list');
   const summary = document.getElementById('summary');

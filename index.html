@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <title>Сапёр+: забег и магазин</title>
-  <link rel="stylesheet" href="styles.css?v=20261228b">
+  <link rel="stylesheet" href="styles.css?v=20261228d">
 </head>
 <body>
 <div class="app">
@@ -178,6 +178,7 @@
       <li><b>Забег:</b> 10 раундов с ростом сложности. После победы — магазин. Поражение без щита — полный рестарт забега.</li>
       <li><b>Кооператив:</b> до 2 игроков по очереди (игроки с Google-входом) открывают клетки одного поля и видят ходы друг друга. В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс.</li>
       <li><b>Очки действия в кооперативе:</b> на каждый ход даётся ⚡ 4 очка. Открытие клетки, сканер и безопасное открытие стоят 1, флаг и chord — 2, снятие флага — 0. Когда очки закончились, ход переходит сопернику; можно завершить ход досрочно кнопкой «Закончить ход». Покупки в магазине между раундами очков не тратят и доступны обоим игрокам, а следующий раунд запускает игрок, чей сейчас ход.</li>
+      <li><b>Личные очки вклада в кооперативе:</b> открытие +10 (плюс 1 за каждую дополнительную клетку, максимум +10), chord +15, сокровище +150, верный флаг +5, сканер +4, обезвреженная щитом мина +8. Подрыв, закончивший игру, −10; срабатывание второго шанса −3; ошибочный флаг, оставшийся в конце раунда, −5. В конце партии показывается вклад каждого игрока и MVP.</li>
     </ul>
     <div class="close-row"><button class="primary" id="closeHelp">Понятно</button></div>
   </div>
@@ -230,6 +231,7 @@
     <p id="resultSubtitle"></p>
     <div class="result-big" id="resultBig"></div>
     <p id="resultDetail"></p>
+    <div id="resultCoopScores" class="coop-scores" style="display:none"></div>
     <div class="close-row">
       <button id="resultClose">Закрыть</button>
       <button id="resultReplay">↻ Тот же сид</button>
@@ -313,12 +315,12 @@
 </div>
 
 <audio id="bgMusic" preload="none"></audio>
-<script src="js/core.js?v=20261228b" defer></script>
+<script src="js/core.js?v=20261228c" defer></script>
 <script src="js/storage.js?v=20261227h" defer></script>
 <script src="js/firebase-config.js?v=20261227h" defer></script>
 <script src="js/cloud.js?v=20261228b" defer></script>
 <script src="js/solver.js?v=20261227h" defer></script>
 <script src="js/audio.js?v=20261227h" defer></script>
-<script src="js/game.js?v=20261228b" defer></script>
+<script src="js/game.js?v=20261228d" defer></script>
 </body>
 </html>
