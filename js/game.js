@@ -592,6 +592,13 @@
     else startClassic(diffKey);
   }
 
+  // The result modal must always be on top: an opponent who opened the co-op
+  // room panel while waiting for the final move should still see the result.
+  function showResultOverlay() {
+    $('coopOverlay').classList.remove('show');
+    $('resultOverlay').classList.add('show');
+  }
+
   function closeOverlays() {
     $('shopOverlay').classList.remove('show');
     $('resultOverlay').classList.remove('show');
@@ -1309,7 +1316,7 @@
         $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. ${challengeSummaryText()}`;
         $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новая партия';
         syncResultCoopButtons();
-        $('resultOverlay').classList.add('show');
+        showResultOverlay();
       }
     }
     // The exact solver for the post-mortem can take tens of milliseconds on
@@ -1380,7 +1387,7 @@
         $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. Сокровища: ${treasuresFound}/${treasuresTotal}.${challengeSummaryText()}`;
         $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новая партия';
         syncResultCoopButtons();
-        $('resultOverlay').classList.add('show');
+        showResultOverlay();
       }
     }
   }
@@ -1399,7 +1406,7 @@
   }
 
   function coopResultActionLabel() {
-    return coopIsHost() ? '🔄 Новая игра' : 'Закрыть';
+    return coopIsHost() ? '🔄 Новая игра' : '🤝 Комната';
   }
 
   function coopFinish(result) {
@@ -1850,7 +1857,7 @@
     $('resultDetail').textContent = `${bestLine} Банк: ${runBank}. ${stats}${challengeSummaryText()}`;
     $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новый забег';
     syncResultCoopButtons();
-    $('resultOverlay').classList.add('show');
+    showResultOverlay();
   }
 
   function openReview() {

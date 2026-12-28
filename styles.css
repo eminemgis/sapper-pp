@@ -214,6 +214,7 @@
   .side:not(.collapsed) #sideToggle::before { content:'▲'; }
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; padding:20px; z-index:50; }
   .overlay.show { display:flex; }
+  #resultOverlay { z-index:70; }
   .modal { max-width: 720px; width:100%; padding:22px; max-height: 90vh; overflow:auto; }
   .modal h2 { margin:0 0 8px; font-size:22px; }
   .modal p { color:var(--muted); margin:0 0 10px; line-height:1.55; }
