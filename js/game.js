@@ -67,19 +67,37 @@
     const pl = room && room.players && uid ? room.players[uid] : null;
     return pl && pl.name ? pl.name : 'Игрок';
   }
-  function coopCanAct() {
+  function coopApLeft() {
+    if (!coop || !coop.room) return 0;
+    return Cloud && Cloud.coopRoomApLeft ? Cloud.coopRoomApLeft(coop.room) : C.COOP_AP.perTurn;
+  }
+  function coopMyTurn() {
     if (!coop) return true;
     if (coop.pending) return false;
     if (!coop.room || coop.room.status !== 'playing') return false;
     return coop.room.turnUid === coop.uid;
+  }
+  function coopCanAct() {
+    if (!coop) return true;
+    return coopMyTurn() && coopApLeft() > 0;
+  }
+  // Shop purchases cost no AP and stay available to both players once the
+  // shared shop phase is open (the room stays in "playing" status).
+  function coopCanBuy() {
+    if (!coop) return true;
+    if (coop.pending) return false;
+    return !!(coop.room && coop.room.status === 'playing');
   }
   function coopTurnBlockedText() {
     if (!coop) return '';
     if (!coop.room) return 'Подключение к комнате…';
     if (coop.room.status === 'lobby') return 'Игра ещё не начата — дождитесь старта комнаты.';
     if (coop.room.status === 'won' || coop.room.status === 'lost') return 'Игра в комнате завершена.';
-    if (coop.room.turnUid === coop.uid) return 'Дождитесь завершения предыдущего действия.';
-    return `Сейчас ход: ${coopPlayerName(coop.room.turnUid)}. Подождите своей очереди.`;
+    if (coop.room.turnUid === coop.uid) {
+      if (coopApLeft() <= 0) return 'Очки действия закончились — ход переходит сопернику.';
+      return 'Дождитесь завершения предыдущего действия.';
+    }
+    return `Сейчас ход: ${coopPlayerName(coop.room.turnUid)} (⚡ ${coopApLeft()}/${C.COOP_AP.perTurn}). Подождите своей очереди.`;
   }
   function cellCoord(i) {
     if (!Number.isInteger(i) || i < 0 || i >= cfg.w * cfg.h) return '';
@@ -89,12 +107,13 @@
     if (!act) return '';
     switch (act.kind) {
       case 'open': return `открыл клетку ${cellCoord(Number(act.i))}`;
-      case 'flag': return `изменил флаг ${cellCoord(Number(act.i))}`;
+      case 'flag': return `${act.on === false ? 'снял флаг' : 'поставил флаг'} ${cellCoord(Number(act.i))}`;
       case 'chord': return `открыл соседей ${cellCoord(Number(act.i))}`;
       case 'scan': return `просканировал клетку ${cellCoord(Number(act.i))}`;
       case 'safe': return `открыл безопасную клетку ${cellCoord(Number(act.i))}`;
       case 'buy': return `купил: ${({ scan: 'сканер', shield: 'щит', safe: 'безопасное открытие', life: 'второй шанс' })[act.item] || act.item}`;
       case 'nextRound': return 'начал следующий раунд';
+      case 'pass': return 'завершил ход';
       default: return 'ход';
     }
   }
@@ -686,10 +705,29 @@
 
   function submitAction(action) {
     if (!coop) { applyAction(action); return; }
-    if (!coopCanAct()) { setStatus(coopTurnBlockedText()); return; }
+    const kind = action && action.kind;
+    const isBuy = kind === 'buy';
+    const isPass = kind === 'pass';
+    if (isBuy) {
+      if (!coopCanBuy()) {
+        setStatus(coop.pending ? 'Дождитесь завершения предыдущего действия.' : coopTurnBlockedText());
+        return;
+      }
+    } else if (isPass) {
+      if (!coopMyTurn()) { setStatus(coopTurnBlockedText()); return; }
+    } else if (!coopCanAct()) {
+      setStatus(coopTurnBlockedText()); return;
+    }
     const code = coop.code;
     const clean = Cloud && Cloud.sanitizeCoopAction ? Cloud.sanitizeCoopAction(action) : action;
     if (!clean) { setStatus('Недопустимое действие.'); return; }
+    const cost = Cloud && Cloud.coopActionCost ? Cloud.coopActionCost(clean) : 0;
+    const ap = coopApLeft();
+    if (!isBuy && cost > ap) {
+      setStatus(`Не хватает очков действия: нужно ${cost}, осталось ${ap}. Завершите ход кнопкой «Закончить ход».`);
+      A.beep(180, .1, 'square', .05);
+      return;
+    }
     coop.pending = true;
     coop.pendingFromSeq = Number(coop.room && coop.room.seq) || 0;
     updateCoopUI();
@@ -709,7 +747,7 @@
     if (!action) return;
     switch (action.kind) {
       case 'open': doOpen(Number(action.i)); break;
-      case 'flag': doFlag(Number(action.i)); break;
+      case 'flag': doFlag(Number(action.i), action.on); break;
       case 'chord': doChord(Number(action.i)); break;
       case 'scan': doScan(Number(action.i)); break;
       case 'safe': doSafe(Number(action.i)); break;
@@ -738,12 +776,14 @@
     history.push({ k: 'open', i, opened: reveal(i) });
     bumpCombo(); checkWin();
   }
-  function doFlag(i) {
+  function doFlag(i, on) {
     if (ended || paused) return;
     const c = cells[i];
     if (!c || c.open) return;
+    const next = on === undefined ? !c.flag : !!on;
+    if (next === c.flag) return;
     clearHint();
-    c.flag = !c.flag;
+    c.flag = next;
     flagCount += c.flag ? 1 : -1;
     markStateChanged();
     history.push({ k: 'flag', i, on: c.flag });
@@ -802,7 +842,7 @@
     if (ended || paused || !cells[i] || cells[i].open) return;
     if (!coopCanAct()) { setStatus(coopTurnBlockedText()); return; }
     clearHint();
-    submitAction({ kind: 'flag', i });
+    submitAction({ kind: 'flag', i, on: !cells[i].flag });
   }
   function chord(i) {
     const c = cells[i];
@@ -1529,24 +1569,30 @@
     $('shopShieldHave').textContent = String(runShields);
     $('shopSafeHave').textContent = String(runSafe);
     $('shopLifeHave').textContent = String(runExtraLife);
-    const locked = !!coop && !coopCanAct();
-    $('buyScan').disabled = locked || runBank < SHOP.scan.price;
-    $('buyShield').disabled = locked || runBank < SHOP.shield.price || runShields >= SHOP.shield.max;
-    $('buySafe').disabled = locked || runBank < SHOP.safe.price;
-    $('buyLife').disabled = locked || runLifeBoughtThisShop || runExtraLife >= SHOP.life.max || runBank < SHOP.life.price;
+    // Co-op shop phase: buying costs no AP and is open to both players;
+    // only starting the next round belongs to the current turn owner.
+    const buyLocked = !!coop && (coop.pending || !coopCanBuy());
+    const nextLocked = !!coop && !coopCanAct();
+    $('buyScan').disabled = buyLocked || runBank < SHOP.scan.price;
+    $('buyShield').disabled = buyLocked || runBank < SHOP.shield.price || runShields >= SHOP.shield.max;
+    $('buySafe').disabled = buyLocked || runBank < SHOP.safe.price;
+    $('buyLife').disabled = buyLocked || runLifeBoughtThisShop || runExtraLife >= SHOP.life.max || runBank < SHOP.life.price;
     $('buyScan').textContent = runBank < SHOP.scan.price ? 'Не хватает очков' : 'Купить';
     $('buyShield').textContent = runShields >= SHOP.shield.max ? 'Максимум (2)' : (runBank < SHOP.shield.price ? 'Не хватает очков' : 'Купить');
     $('buySafe').textContent = runBank < SHOP.safe.price ? 'Не хватает очков' : 'Купить';
     $('buyLife').textContent = (runLifeBoughtThisShop || runExtraLife >= SHOP.life.max)
       ? 'Уже куплен (1/раунд)' : (runBank < SHOP.life.price ? 'Не хватает очков' : 'Купить (700)');
     $('nextRoundBtn').textContent = `Начать раунд ${runRound + 2}`;
-    $('nextRoundBtn').disabled = locked;
+    $('nextRoundBtn').disabled = nextLocked;
     $('shopTitle').textContent = `Магазин после раунда ${runRound + 1}`;
     let sub = runRound >= RUN_ROUNDS.length - 2
       ? 'Последний рывок! Второй шанс стоит как 2 щита и доступен только 1 раз за раунд.'
       : 'Раунд пройден. Потратьте банк на бонусы перед следующим раундом. Второй шанс — 1 раз за раунд.';
     if (coop) {
-      sub += coopCanAct() ? ' Ваш ход в магазине.' : ` Сейчас ход: ${coopPlayerName(coop.room && coop.room.turnUid)}.`;
+      const ap = coopApLeft();
+      sub += coopCanAct()
+        ? ` Ваш ход (⚡ ${ap}/${C.COOP_AP.perTurn}): можно начинать следующий раунд. Покупки очков действия не тратят.`
+        : ` Сейчас ход: ${coopPlayerName(coop.room && coop.room.turnUid)} (⚡ ${ap}/${C.COOP_AP.perTurn}) — он начнёт следующий раунд. Покупки доступны обоим и не тратят очки действия.`;
     }
     $('shopSubtitle').textContent = sub;
   }
@@ -1568,8 +1614,12 @@
     return '';
   }
   function buyItem(kind) {
-    if (mode !== 'run') return;
-    if (!coopCanAct()) { setStatus(coopTurnBlockedText()); refreshShop(); return; }
+    if (mode !== 'run' || !$('shopOverlay').classList.contains('show')) return;
+    if (coop && !coopCanBuy()) {
+      setStatus(coop.pending ? 'Дождитесь завершения предыдущего действия.' : coopTurnBlockedText());
+      refreshShop();
+      return;
+    }
     const err = buyError(kind);
     if (err) { setStatus(err); refreshShop(); return; }
     submitAction({ kind: 'buy', item: kind });
@@ -2315,13 +2365,20 @@
       }
       else if (room.status === 'playing') {
         const isMine = room.turnUid === coop.uid;
-        line += ' · ' + (isMine ? 'ваш ход' : 'ход: ' + coopPlayerName(room.turnUid));
+        line += ` · ⚡ ${coopApLeft()}/${C.COOP_AP.perTurn} · ` + (isMine ? 'ваш ход' : 'ход: ' + coopPlayerName(room.turnUid));
       } else if (room.status === 'won') line += ' · победа команды';
       else if (room.status === 'lost') line += ' · поражение команды';
     }
     $('coopBannerText').textContent = line;
     banner.classList.toggle('my-turn', !!room && room.status === 'playing' && room.turnUid === coop.uid);
     banner.style.display = 'flex';
+    const passBtn = $('coopPassBtn');
+    if (passBtn) {
+      const canPass = !!room && room.status === 'playing' && room.turnUid === coop.uid &&
+        !coop.pending && !$('shopOverlay').classList.contains('show');
+      passBtn.style.display = canPass ? '' : 'none';
+      passBtn.disabled = !canPass;
+    }
     boardEl.classList.toggle('coop-locked', !coopCanAct());
     if ($('shopOverlay').classList.contains('show')) refreshShop();
   }
@@ -2347,6 +2404,7 @@
     const order = Array.isArray(room.order) ? room.order : Object.keys(players);
     const list = document.createElement('div');
     list.className = 'coop-player-list';
+    const roomAp = coopApLeft();
     order.forEach(uid => {
       if (!players[uid]) return;
       const row = document.createElement('div');
@@ -2358,12 +2416,16 @@
       mark.className = 'me';
       mark.textContent = room.status === 'lobby'
         ? (uid === room.hostUid ? 'хост' : 'ждёт')
-        : (room.status === 'playing' ? (room.turnUid === uid ? 'ходит' : '') : '');
+        : (room.status === 'playing' ? (room.turnUid === uid ? `ходит · ⚡ ${roomAp}/${C.COOP_AP.perTurn}` : '') : '');
       row.appendChild(name);
       row.appendChild(mark);
       list.appendChild(row);
     });
     body.appendChild(list);
+
+    if (room.status === 'lobby' || room.status === 'playing') {
+      add('p', 'small-note', `Очки действия: ⚡ ${C.COOP_AP.perTurn} на ход. Открыть клетку, сканер или безопасное открытие — 1; флаг — 2 (снять — 0); chord — 2. Магазин в забеге очки действия не тратит.`);
+    }
 
     if (room.status === 'lobby') {
       if (room.hostUid === coop.uid) {
@@ -2392,9 +2454,11 @@
       }
     } else if (room.status === 'playing') {
       const isTurn = room.turnUid === coop.uid;
-      add('p', isTurn ? 'cloud-status ok' : 'cloud-status',
-        isTurn ? 'Ваш ход. Открывайте клетку, ставьте флаг или используйте предметы.'
-          : `Сейчас ход: ${coopPlayerName(room.turnUid)}. Доска обновляется в реальном времени.`);
+      const ap = coopApLeft();
+      add('p', isTurn && ap > 0 ? 'cloud-status ok' : 'cloud-status',
+        isTurn
+          ? `Ваш ход. ⚡ Очки действия: ${ap}/${C.COOP_AP.perTurn}. Открытие — 1, флаг — 2 (снятие — 0), chord — 2, сканер/безопасное — 1.`
+          : `Сейчас ход: ${coopPlayerName(room.turnUid)}. ⚡ ${ap}/${C.COOP_AP.perTurn}. Доска обновляется в реальном времени.`);
       if (coop.pending) add('p', 'small-note', 'Ход отправляется…');
     } else if (room.status === 'won') {
       add('p', 'cloud-status ok', '🏆 Команда победила!');
@@ -2502,7 +2566,7 @@
       return;
     }
 
-    add('p', null, 'Создайте комнату и отправьте другу код или ссылку. В комнате до 2 игроков; ходы по очереди, поле и счёт общие. В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс. В кооперативе комбо и бонус за время отключены, чтобы счёт совпадал у всех. После конца партии создатель может сразу начать новую игру в той же комнате.');
+    add('p', null, 'Создайте комнату и отправьте другу код или ссылку. В комнате до 2 игроков; ходы по очереди, поле и счёт общие. На ход даётся 4 очка действия (⚡): открытие, сканер и безопасное открытие — 1, флаг и chord — 2, снятие флага — 0. Очки не переносятся на следующий ход; ход можно завершить кнопкой «Закончить ход». В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс, а покупки в магазине очков действия не тратят. В кооперативе комбо и бонус за время отключены, чтобы счёт совпадал у всех. После конца партии создатель может сразу начать новую игру в той же комнате.');
     const rowMode = document.createElement('div');
     rowMode.className = 'coop-row';
     const sel = coopModeSelect(prevMode);
@@ -2731,6 +2795,16 @@
     }
     if (!coop || coop.code !== code) return;
     await Cloud.restartCoopRoom(code, options);
+  }
+
+  function passCoopTurn() {
+    if (!coop) return;
+    if (!coopMyTurn()) { setStatus(coopTurnBlockedText()); return; }
+    if ($('shopOverlay').classList.contains('show')) {
+      setStatus('В магазине ход завершается кнопкой «Начать раунд».');
+      return;
+    }
+    submitAction({ kind: 'pass' });
   }
 
   async function leaveCoop() {
@@ -3005,6 +3079,7 @@
   $('coopClose').addEventListener('click', () => $('coopOverlay').classList.remove('show'));
   $('coopOverlay').addEventListener('click', e => { if (e.target === $('coopOverlay')) $('coopOverlay').classList.remove('show'); });
   $('coopBannerOpen').addEventListener('click', openCoop);
+  $('coopPassBtn').addEventListener('click', passCoopTurn);
   $('appearanceBtn').addEventListener('click', openAppearance);
   $('appearanceClose').addEventListener('click', () => $('appearanceOverlay').classList.remove('show'));
   $('appearanceOverlay').addEventListener('click', e => { if (e.target === $('appearanceOverlay')) $('appearanceOverlay').classList.remove('show'); });

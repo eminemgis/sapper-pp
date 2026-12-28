@@ -25,6 +25,12 @@
   ];
 
   const COMBO_MS = 1600;
+  // Co-op action points: each player gets perTurn AP at the start of their turn.
+  // Purchases in the shop and unflagging do not consume AP.
+  const COOP_AP = {
+    perTurn: 4,
+    costs: { open: 1, flag: 2, unflag: 0, chord: 2, scan: 1, safe: 1, buy: 0, nextRound: 0, pass: 0 }
+  };
   const SHOP = {
     scan:   { price: 150, name: 'Сканер' },
     shield: { price: 350, name: 'Щит', max: 2 },
@@ -200,7 +206,7 @@
   }
 
   Sapper.core = {
-    DIFFS, RUN_ROUNDS, COMBO_MS, SHOP, ACHIEVEMENTS, THEMES,
+    DIFFS, RUN_ROUNDS, COMBO_MS, COOP_AP, SHOP, ACHIEVEMENTS, THEMES,
     xmur3, mulberry32, rngFor, makeSeed, setSeed, getSeed, rand,
     shuffle, shuffleWith, choice, neighbors, trainingArea, adjFor, generateBoard,
     fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity

@@ -369,6 +369,7 @@
       order,
       turnUid: order[0],
       seq: 0,
+      apLeft: C.COOP_AP.perTurn,
       gameNo: (Number(room.gameNo) || 0) + 1,
       startedAt: stamp,
       finishedAt: 0,
@@ -380,7 +381,12 @@
   function sanitizeCoopAction(action) {
     if (!action || typeof action !== 'object') return null;
     const kind = String(action.kind || '');
-    if (kind === 'flag' || kind === 'open' || kind === 'chord' || kind === 'scan' || kind === 'safe') {
+    if (kind === 'flag') {
+      const i = Number(action.i);
+      if (!Number.isInteger(i) || i < 0 || i > 10000) return null;
+      return { kind, i, on: action.on !== false };
+    }
+    if (kind === 'open' || kind === 'chord' || kind === 'scan' || kind === 'safe') {
       const i = Number(action.i);
       if (!Number.isInteger(i) || i < 0 || i > 10000) return null;
       return { kind, i };
@@ -390,8 +396,65 @@
       if (['scan', 'shield', 'safe', 'life'].indexOf(item) < 0) return null;
       return { kind, item };
     }
-    if (kind === 'nextRound') return { kind };
+    if (kind === 'nextRound' || kind === 'pass') return { kind };
     return null;
+  }
+  // Action points: cost of an already-sanitized action. Placing a flag costs 2,
+  // removing it is free; shop purchases and passing the turn are free.
+  function coopActionCost(action) {
+    if (!action || typeof action !== 'object') return 0;
+    const costs = C.COOP_AP.costs;
+    if (action.kind === 'flag') return action.on === false ? costs.unflag : costs.flag;
+    return action.kind && Object.prototype.hasOwnProperty.call(costs, action.kind) ? costs[action.kind] : 0;
+  }
+  // Remaining AP of the current turn. Legacy rooms without apLeft start with a full pool.
+  function coopRoomApLeft(room) {
+    if (!room || typeof room !== 'object') return 0;
+    if (room.apLeft === undefined || room.apLeft === null) return C.COOP_AP.perTurn;
+    const v = Number(room.apLeft);
+    if (!isFinite(v)) return C.COOP_AP.perTurn;
+    return Math.max(0, Math.min(C.COOP_AP.perTurn, Math.floor(v)));
+  }
+  // Pure apply of one room action: validates turn/AP, appends the action and
+  // advances the turn when AP runs out (or immediately for pass/nextRound).
+  // Shop purchases cost 0 AP, do not switch turns and are allowed to both players.
+  // Returns { room } or { error }.
+  function planCoopAction(room, uid, rawAction, now) {
+    if (!room || typeof room !== 'object') return { error: 'Комната не найдена.' };
+    const clean = sanitizeCoopAction(rawAction);
+    if (!clean) return { error: 'Недопустимое действие.' };
+    if (room.status !== 'playing') return { error: 'Игра в комнате не идёт.' };
+    const players = room.players && typeof room.players === 'object' ? room.players : {};
+    const order = (Array.isArray(room.order) ? room.order : Object.keys(players)).filter(x => players[x]);
+    if (order.indexOf(uid) < 0) return { error: 'Вы не в этой комнате.' };
+    const isBuy = clean.kind === 'buy';
+    if (!isBuy && room.turnUid !== uid) return { error: 'Сейчас ход другого игрока.' };
+    const perTurn = C.COOP_AP.perTurn;
+    let ap = coopRoomApLeft(room);
+    const cost = coopActionCost(clean);
+    if (cost > ap) return { error: `Не хватает очков действия: нужно ${cost}, осталось ${ap}.` };
+    const stamp = now || Date.now();
+    const seq = (Number(room.seq) || 0) + 1;
+    const next = Object.assign({}, room);
+    next.actions = Object.assign({}, room.actions && typeof room.actions === 'object' ? room.actions : {});
+    next.actions['a' + seq] = Object.assign({ seq, uid, at: stamp }, clean);
+    next.seq = seq;
+    if (clean.kind === 'pass' || clean.kind === 'nextRound') {
+      next.turnUid = nextCoopTurn(order, uid);
+      next.apLeft = perTurn;
+    } else if (isBuy) {
+      next.apLeft = ap;
+    } else {
+      ap -= cost;
+      if (ap <= 0) {
+        next.turnUid = nextCoopTurn(order, uid);
+        next.apLeft = perTurn;
+      } else {
+        next.apLeft = ap;
+      }
+    }
+    next.updatedAt = stamp;
+    return { room: next };
   }
 
   function getLocalNickname() {
@@ -708,6 +771,7 @@
         order: [uid],
         turnUid: uid,
         seq: 0,
+        apLeft: C.COOP_AP.perTurn,
         gameNo: 0,
         startedAt: 0,
         finishedAt: 0
@@ -783,6 +847,7 @@
       if (!room.turnUid || room.turnUid === uid || !players[room.turnUid]) {
         const next = nextCoopTurn(oldOrder, uid);
         room.turnUid = room.order.indexOf(next) >= 0 ? next : room.order[0];
+        room.apLeft = C.COOP_AP.perTurn;
       }
       if (room.status === 'playing' && remaining.length < 1) room.status = 'lost';
       room.updatedAt = Date.now();
@@ -807,6 +872,7 @@
       room.order = order;
       room.status = 'playing';
       room.turnUid = order[0];
+      room.apLeft = C.COOP_AP.perTurn;
       room.gameNo = (Number(room.gameNo) || 0) + 1;
       room.seq = 0;
       room.actions = {};
@@ -851,25 +917,17 @@
     if (!clean) throw friendlyError('Недопустимое действие.');
     const user = await requireCoopUser();
     const uid = user.uid;
-    let rejectMsg = '';
+    let plan = null;
     const ref = db.ref('rooms/' + code);
+    const now = Date.now();
     const result = await withTimeout(ref.transaction(room => {
       if (room === null || room === undefined) return null;
       if (typeof room !== 'object') return room;
-      if (room.status !== 'playing') { rejectMsg = 'Игра в комнате не идёт.'; return; }
-      const players = room.players && typeof room.players === 'object' ? room.players : {};
-      const order = (Array.isArray(room.order) ? room.order : Object.keys(players)).filter(x => players[x]);
-      if (order.indexOf(uid) < 0) { rejectMsg = 'Вы не в этой комнате.'; return; }
-      if (room.turnUid !== uid) { rejectMsg = 'Сейчас ход другого игрока.'; return; }
-      const seq = (Number(room.seq) || 0) + 1;
-      if (!room.actions || typeof room.actions !== 'object') room.actions = {};
-      room.actions['a' + seq] = Object.assign({ seq, uid, at: Date.now() }, clean);
-      room.seq = seq;
-      room.turnUid = nextCoopTurn(order, uid);
-      room.updatedAt = Date.now();
-      return room;
+      plan = planCoopAction(room, uid, clean, now);
+      if (plan.error) return;
+      return plan.room;
     }), 10000, DB_TIMEOUT_MSG);
-    if (!result.committed) throw friendlyError(rejectMsg || 'Действие отклонено.');
+    if (!result.committed) throw friendlyError((plan && plan.error) || 'Действие отклонено.');
     const updated = result.snapshot ? result.snapshot.val() : null;
     if (!updated) throw friendlyError('Комната не найдена.');
     return updated;
@@ -992,6 +1050,9 @@
     validCoopCode,
     nextCoopTurn,
     planCoopRestart,
+    planCoopAction,
+    coopActionCost,
+    coopRoomApLeft,
     sanitizeCoopAction
   };
 })();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <title>Сапёр+: забег и магазин</title>
-  <link rel="stylesheet" href="styles.css?v=20261227h">
+  <link rel="stylesheet" href="styles.css?v=20261228b">
 </head>
 <body>
 <div class="app">
@@ -128,7 +128,10 @@
     <div class="board-panel card">
       <div id="coopBanner" class="coop-banner" style="display:none">
         <span id="coopBannerText"></span>
-        <button id="coopBannerOpen" type="button">Комната</button>
+        <span class="coop-banner-actions">
+          <button id="coopPassBtn" type="button" style="display:none" title="Завершить ход и передать очередь сопернику">Закончить ход</button>
+          <button id="coopBannerOpen" type="button">Комната</button>
+        </span>
       </div>
       <div id="board" role="grid" aria-label="Игровое поле"></div>
       <div class="mobile-board-hint">Касание — открыть · удержание — флаг · поле можно прокручивать</div>
@@ -174,6 +177,7 @@
       <li><b>Классика:</b> свободная игра на выбранной сложности, рекорд сохраняется отдельно.</li>
       <li><b>Забег:</b> 10 раундов с ростом сложности. После победы — магазин. Поражение без щита — полный рестарт забега.</li>
       <li><b>Кооператив:</b> до 2 игроков по очереди (игроки с Google-входом) открывают клетки одного поля и видят ходы друг друга. В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс.</li>
+      <li><b>Очки действия в кооперативе:</b> на каждый ход даётся ⚡ 4 очка. Открытие клетки, сканер и безопасное открытие стоят 1, флаг и chord — 2, снятие флага — 0. Когда очки закончились, ход переходит сопернику; можно завершить ход досрочно кнопкой «Закончить ход». Покупки в магазине между раундами очков не тратят и доступны обоим игрокам, а следующий раунд запускает игрок, чей сейчас ход.</li>
     </ul>
     <div class="close-row"><button class="primary" id="closeHelp">Понятно</button></div>
   </div>
@@ -309,12 +313,12 @@
 </div>
 
 <audio id="bgMusic" preload="none"></audio>
-<script src="js/core.js?v=20261227h" defer></script>
+<script src="js/core.js?v=20261228b" defer></script>
 <script src="js/storage.js?v=20261227h" defer></script>
 <script src="js/firebase-config.js?v=20261227h" defer></script>
-<script src="js/cloud.js?v=20261228a" defer></script>
+<script src="js/cloud.js?v=20261228b" defer></script>
 <script src="js/solver.js?v=20261227h" defer></script>
 <script src="js/audio.js?v=20261227h" defer></script>
-<script src="js/game.js?v=20261228a" defer></script>
+<script src="js/game.js?v=20261228b" defer></script>
 </body>
 </html>

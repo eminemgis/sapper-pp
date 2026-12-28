@@ -460,6 +460,7 @@
 .coop-banner b { color: var(--text); }
 .coop-banner.my-turn { border-color:#2ea043; background:#0d2115; color:#7ee787; }
 .coop-banner button { padding:5px 10px; font-size:12px; }
+.coop-banner-actions { display:inline-flex; gap:6px; flex-wrap:wrap; align-items:center; }
 .coop-turn-badge { display:inline-block; padding:2px 7px; border-radius:999px; background:#1f6feb; color:#fff; font-size:11px; margin-left:6px; }
 .coop-player-list { display:flex; flex-direction:column; gap:6px; margin:10px 0; }
 .coop-player { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#0d1117; font-size:13px; }
