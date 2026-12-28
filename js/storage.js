@@ -259,14 +259,7 @@
     return s;
   }
   function clearRun() {
-    try {
-      const trace = (new Error().stack || '').split('\n').slice(1, 6).join(' || ');
-      const prev = getJSON('run-clear-trace', []);
-      prev.push({ at: Date.now(), trace });
-      while (prev.length > 20) prev.shift();
-      setJSON('run-clear-trace', prev);
-      localStorage.removeItem(PREFIX + RUN_KEY);
-    } catch (_) {}
+    try { localStorage.removeItem(PREFIX + RUN_KEY); } catch (_) {}
   }
 
   const TRAIN_KEY = 'trainer';

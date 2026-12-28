@@ -13,7 +13,11 @@
       "README.md",
       "AGENTS.md",
       "tests.html",
-      "tests.js"
+      "tests.js",
+      "e2e/**",
+      "playwright.config.js",
+      "playwright-report/**",
+      "test-results/**"
     ],
     "headers": [
       {
@@ -23,6 +27,13 @@
             "key": "Cache-Control",
             "value": "no-cache"
           }
+        ]
+      },
+      {
+        "source": "manifest.webmanifest",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" },
+          { "key": "Content-Type", "value": "application/manifest+json" }
         ]
       }
     ]
