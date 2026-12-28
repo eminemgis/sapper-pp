@@ -3,7 +3,7 @@
 // install fetches the fresh shell bypassing HTTP cache and activate deletes old caches.
 'use strict';
 
-const VERSION = '20261228a';
+const VERSION = '20261229c';
 const CACHE = 'sapper-plus-' + VERSION;
 const PRECACHE = [
   './',
@@ -16,6 +16,7 @@ const PRECACHE = [
   './js/cloud.js',
   './js/solver.js',
   './js/audio.js',
+  './js/snow.js',
   './js/panels.js',
   './js/cloud-ui.js',
   './js/a11y.js',

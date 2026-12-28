@@ -2769,6 +2769,12 @@
     if (isMobile && localStorage.getItem('sapper-plus-side-collapsed') === null) p.sideCollapsed = true;
     if (isMobile && localStorage.getItem('sapper-plus-reduce-motion') === null) p.reduceMotion = true;
   } catch (_) {}
+  // Admin/preview mode: ?admin=1 unlocks every theme on this device (persisted in
+  // localStorage), ?admin=0 disables it. Cosmetic only, no server privileges.
+  let urlAdmin = '';
+  try { urlAdmin = new URLSearchParams(location.search).get('admin') || ''; } catch (_) {}
+  if (urlAdmin === '1' || urlAdmin === 'true') S.setAdmin(true);
+  else if (urlAdmin === '0' || urlAdmin === 'false') S.setAdmin(false);
   A.init();
   if (Cloud && Cloud.init) Cloud.init();
   CloudUI.updateCloudButton();
@@ -2818,4 +2824,13 @@
     setStatus('Соперник: ' + urlRes + ' · ваш сид ' + meta.seed + '. Покажите, что вы лучше!', 'win');
   }
   if (coopPendingCode) openCoop();
+  if (urlAdmin === '1' || urlAdmin === 'true') {
+    Panels.openAppearance();
+    // Drop ?admin=1 from the address bar so a refresh does not reopen the panel.
+    try {
+      const clean = new URL(location.href);
+      clean.searchParams.delete('admin');
+      history.replaceState(null, '', clean.toString());
+    } catch (_) {}
+  }
 })();

@@ -51,6 +51,7 @@
     p.sideCollapsed = get('side-collapsed', '0') === '1';
     const theme = get('theme', 'default');
     p.theme = C.THEMES[theme] ? theme : 'default';
+    p.snow = get('snow', '1') === '1';
     return p;
   }
   function savePrefs() {
@@ -68,6 +69,7 @@
     set('color-blind', p.colorBlind ? '1' : '0');
     set('side-collapsed', p.sideCollapsed ? '1' : '0');
     set('theme', p.theme || 'default');
+    set('snow', p.snow === false ? '0' : '1');
   }
 
   function bestKey(mode, diff) {
@@ -143,9 +145,23 @@
     });
     return newly;
   }
-  function isThemeUnlocked(themeId, stats) {
+  // Local admin/preview mode: unlocks every theme on this device. Cosmetic only,
+  // stored in localStorage and toggled by ?admin=1 / ?admin=0 (or the console).
+  function isAdmin() {
+    return get('admin', '0') === '1';
+  }
+  function setAdmin(on) {
+    try {
+      if (on) localStorage.setItem(PREFIX + 'admin', '1');
+      else localStorage.removeItem(PREFIX + 'admin');
+    } catch (_) {}
+  }
+  function isThemeUnlocked(themeId, stats, date) {
     const theme = C.THEMES[themeId];
     if (!theme) return false;
+    if (isAdmin()) return true;
+    // Seasonal themes are free for everyone during their season.
+    if (theme.season === 'winter' && C.isWinter(date)) return true;
     if (!theme.unlock) return true;
     return !!(stats && stats.achievements && stats.achievements[theme.unlock]);
   }
@@ -332,7 +348,7 @@
     onProgressChange,
     loadPrefs, savePrefs,
     getBest, setBest, getRunBest, setRunBest,
-    emptyStats, loadStats, saveStats, recordGame, evaluateAchievements, isThemeUnlocked,
+    emptyStats, loadStats, saveStats, recordGame, evaluateAchievements, isThemeUnlocked, isAdmin, setAdmin,
     updateDailyState, submitDaily, getDailyRecord,
     addRecentGame, getRecentGames,
     saveRun, loadRun, clearRun,

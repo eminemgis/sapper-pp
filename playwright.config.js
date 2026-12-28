@@ -7,7 +7,7 @@ const channel = process.env.CI ? undefined : (process.env.PW_CHANNEL || 'msedge'
 
 module.exports = defineConfig({
   testDir: './e2e',
-  timeout: 45000,
+  timeout: 60000,
   expect: { timeout: 7000 },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

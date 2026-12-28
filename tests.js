@@ -284,6 +284,55 @@
     eq(S.isThemeUnlocked('gold', st), false);
   });
 
+  test('новогодняя тема: зимой доступна всем, вне зимы — только за достижение', () => {
+    const winter = new Date(2026, 11, 15);
+    const january = new Date(2027, 0, 10);
+    const february = new Date(2027, 1, 28);
+    const summer = new Date(2026, 6, 15);
+    eq(C.isWinter(winter), true);
+    eq(C.isWinter(january), true);
+    eq(C.isWinter(february), true);
+    eq(C.isWinter(summer), false);
+    const st = S.emptyStats();
+    eq(S.isThemeUnlocked('newyear', st, winter), true);
+    eq(S.isThemeUnlocked('newyear', st, january), true);
+    eq(S.isThemeUnlocked('newyear', st, february), true);
+    eq(S.isThemeUnlocked('newyear', st, summer), false);
+    eq(S.isThemeUnlocked('emerald', st, winter), false);
+    st.achievements.winter_daily_3 = Date.now();
+    eq(S.isThemeUnlocked('newyear', st, summer), true);
+  });
+
+  test('админ-режим: локально открывает все темы и выключается обратно', () => {
+    const summer = new Date(2026, 6, 15);
+    const st = S.emptyStats();
+    try {
+      S.setAdmin(false);
+      eq(S.isAdmin(), false);
+      eq(S.isThemeUnlocked('gold', st, summer), false);
+      S.setAdmin(true);
+      eq(S.isAdmin(), true);
+      Object.keys(C.THEMES).forEach(id => eq(S.isThemeUnlocked(id, st, summer), true));
+      S.setAdmin(false);
+      eq(S.isAdmin(), false);
+      eq(S.isThemeUnlocked('gold', st, summer), false);
+      eq(S.isThemeUnlocked('default', st, summer), true);
+    } finally {
+      S.setAdmin(false);
+    }
+  });
+
+  test('новогодняя тема: достижение «Зимняя серия» открывается за 3 дня дейли подряд', () => {
+    const st = S.emptyStats();
+    st.daily.bestStreak = 2;
+    eq(S.evaluateAchievements(st).some(a => a.id === 'winter_daily_3'), false);
+    st.daily.bestStreak = 3;
+    const newly = S.evaluateAchievements(st);
+    ok(newly.some(a => a.id === 'winter_daily_3'), 'achievement must unlock at 3 days');
+    ok(st.achievements.winter_daily_3, 'achievement stored');
+    eq(S.isThemeUnlocked('newyear', st, new Date(2026, 6, 15)), true);
+  });
+
   test('тренажёр: сохраняет и удаляет позиции', () => {
     localStorage.removeItem('sapper-plus-trainer');
     S.saveTrainerItem({ id: 't1', seed: 's1', mode: 'classic', diff: 'easy', fatalIdx: 0, move: 1, cells: [] });
