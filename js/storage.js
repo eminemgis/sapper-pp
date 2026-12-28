@@ -22,6 +22,17 @@
     try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (_) {}
   }
 
+  // Cloud sync subscribes to local progress changes (no-op when cloud is off).
+  const progressListeners = [];
+  function onProgressChange(fn) {
+    if (typeof fn === 'function') progressListeners.push(fn);
+  }
+  function notifyProgressChange() {
+    for (let i = 0; i < progressListeners.length; i++) {
+      try { progressListeners[i](); } catch (_) {}
+    }
+  }
+
   function loadPrefs() {
     const p = Sapper.prefs;
     const num = (v, lo, hi, dflt) => (v === null || v === '' || Number.isNaN(Number(v))) ? dflt : C.clamp(Number(v), lo, hi);
@@ -63,7 +74,7 @@
     return mode === 'run' ? 'best-run' : 'best-' + diff;
   }
   function getBest(mode, diff) { return Number(get(bestKey(mode, diff), '0')) || 0; }
-  function setBest(mode, diff, v) { set(bestKey(mode, diff), Math.max(0, Number(v) || 0)); }
+  function setBest(mode, diff, v) { set(bestKey(mode, diff), Math.max(0, Number(v) || 0)); notifyProgressChange(); }
   function getRunBest() { return getBest('run', ''); }
   function setRunBest(v) { setBest('run', '', v); }
 
@@ -118,7 +129,7 @@
     base.achievements = (s.achievements && typeof s.achievements === 'object') ? s.achievements : {};
     return base;
   }
-  function saveStats(s) { setJSON('stats', s); }
+  function saveStats(s) { setJSON('stats', s); notifyProgressChange(); }
 
   function evaluateAchievements(stats) {
     if (!stats.achievements || typeof stats.achievements !== 'object') stats.achievements = {};
@@ -231,6 +242,7 @@
     const next = [Object.assign({ at: Date.now() }, rec)].concat(Array.isArray(list) ? list : []);
     while (next.length > 10) next.pop();
     setJSON('recent-games', next);
+    notifyProgressChange();
     return next;
   }
   function getRecentGames() {
@@ -268,14 +280,16 @@
     list.unshift(entry);
     while (list.length > 20) list.pop();
     setJSON(TRAIN_KEY, list);
+    notifyProgressChange();
     return entry;
   }
   function removeTrainerItem(id) {
     const list = getTrainerItems().filter(x => x.id !== id);
     setJSON(TRAIN_KEY, list);
+    notifyProgressChange();
     return list;
   }
-  function clearTrainer() { setJSON(TRAIN_KEY, []); }
+  function clearTrainer() { setJSON(TRAIN_KEY, []); notifyProgressChange(); }
 
   const CHALLENGE_KEY = 'challenges';
   function challengeId(c) {
@@ -301,6 +315,7 @@
     const out = [next].concat(list.filter(x => x.id !== id));
     while (out.length > 30) out.pop();
     setJSON(CHALLENGE_KEY, out);
+    notifyProgressChange();
     return next;
   }
   function compareChallengeResult(a, b) {
@@ -321,6 +336,7 @@
 
   Sapper.store = {
     get, set, getJSON, setJSON,
+    onProgressChange,
     loadPrefs, savePrefs,
     getBest, setBest, getRunBest, setRunBest,
     emptyStats, loadStats, saveStats, recordGame, evaluateAchievements, isThemeUnlocked,

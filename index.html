@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <title>Сапёр+: забег и магазин</title>
-  <link rel="stylesheet" href="styles.css?v=20261226f">
+  <link rel="stylesheet" href="styles.css?v=20261227h">
 </head>
 <body>
 <div class="app">
@@ -93,6 +93,9 @@
     <span id="dailyBadge" class="mode-badge mobile-secondary" title="Ваш лучший результат в ежедневном испытании">Рекорд дня: <b id="dailyBest">0</b></span>
     <button id="statsBtn" class="mobile-secondary" title="Статистика игр (Statistics)">📊 Статистика</button>
     <button id="achievementsBtn" class="mobile-secondary" title="Достижения и прогресс">🏆 Достижения</button>
+    <button id="leaderboardBtn" class="mobile-secondary" title="Рейтинг игроков">🏅 Рейтинг</button>
+    <button id="coopBtn" class="mobile-secondary" title="Кооператив по очереди на общем поле">🤝 Кооператив</button>
+    <button id="cloudBtn" class="mobile-secondary" title="Аккаунт и синхронизация прогресса">☁️ Облако</button>
     <button id="appearanceBtn" class="mobile-secondary" title="Настройки внешнего вида">🎨 Внешний вид</button>
     <button id="reviewBtn" class="mobile-secondary" title="Разбор последней партии" style="display:none">🔎 Разбор</button>
     <button id="trainerBtn" class="mobile-secondary" title="Тренажёр на ошибках из разборов">🎯 Тренажёр</button>
@@ -123,6 +126,10 @@
 
   <div class="game-wrap">
     <div class="board-panel card">
+      <div id="coopBanner" class="coop-banner" style="display:none">
+        <span id="coopBannerText"></span>
+        <button id="coopBannerOpen" type="button">Комната</button>
+      </div>
       <div id="board" role="grid" aria-label="Игровое поле"></div>
       <div class="mobile-board-hint">Касание — открыть · удержание — флаг · поле можно прокручивать</div>
     </div>
@@ -166,6 +173,7 @@
       <li><b>Обучение:</b> показывает вероятность мины для закрытых клеток в области 3×3 у курсора.</li>
       <li><b>Классика:</b> свободная игра на выбранной сложности, рекорд сохраняется отдельно.</li>
       <li><b>Забег:</b> 10 раундов с ростом сложности. После победы — магазин. Поражение без щита — полный рестарт забега.</li>
+      <li><b>Кооператив:</b> до 2 игроков по очереди (игроки с Google-входом) открывают клетки одного поля и видят ходы друг друга. В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс.</li>
     </ul>
     <div class="close-row"><button class="primary" id="closeHelp">Понятно</button></div>
   </div>
@@ -275,11 +283,38 @@
   </div>
 </div>
 
+<div class="overlay" id="leaderboardOverlay">
+  <div class="modal card">
+    <h2>🏅 Рейтинг игроков</h2>
+    <div id="leaderboardTabs" class="seg leaderboard-tabs"></div>
+    <div id="leaderboardBody"></div>
+    <div class="close-row"><button id="leaderboardRefresh">↻ Обновить</button><button class="primary" id="leaderboardClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="cloudOverlay">
+  <div class="modal card">
+    <h2>☁️ Аккаунт и синхронизация</h2>
+    <div id="cloudBody"></div>
+    <div class="close-row"><button class="primary" id="cloudClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="coopOverlay">
+  <div class="modal card">
+    <h2>🤝 Кооператив</h2>
+    <div id="coopBody"></div>
+    <div class="close-row"><button class="primary" id="coopClose">Закрыть</button></div>
+  </div>
+</div>
+
 <audio id="bgMusic" preload="none"></audio>
-<script src="js/core.js?v=20261226f" defer></script>
-<script src="js/storage.js?v=20261226f" defer></script>
-<script src="js/solver.js?v=20261226f" defer></script>
-<script src="js/audio.js?v=20261226f" defer></script>
-<script src="js/game.js?v=20261226f" defer></script>
+<script src="js/core.js?v=20261227h" defer></script>
+<script src="js/storage.js?v=20261227h" defer></script>
+<script src="js/firebase-config.js?v=20261227h" defer></script>
+<script src="js/cloud.js?v=20261227h" defer></script>
+<script src="js/solver.js?v=20261227h" defer></script>
+<script src="js/audio.js?v=20261227h" defer></script>
+<script src="js/game.js?v=20261227h" defer></script>
 </body>
 </html>

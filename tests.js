@@ -330,6 +330,107 @@
     }
   });
 
+  test('облако: ключи рейтинга и сбор достижений', () => {
+    const Cloud = Sapper.cloud;
+    eq(Cloud.boardKeyFor('classic', 'easy'), 'classic-easy');
+    eq(Cloud.boardKeyFor('classic', 'mid'), 'classic-mid');
+    eq(Cloud.boardKeyFor('classic', 'hard'), 'classic-hard');
+    eq(Cloud.boardKeyFor('run'), 'run');
+    eq(Cloud.boardKeyFor('daily', 'easy', '2026-01-21'), 'daily-2026-01-21');
+    eq(Cloud.sanitizeNickname('  Вася \n Пупкин  '), 'Вася Пупкин');
+    eq(Cloud.sanitizeNickname(''), 'Игрок');
+    const st = S.emptyStats();
+    st.classic.easy = { games: 2, wins: 1, bestScore: 777, bestTime: 33 };
+    st.classic.mid = { games: 1, wins: 0, bestScore: 999, bestTime: 10 };
+    st.run.bestScore = 1000;
+    st.daily.dates['2026-01-21'] = { games: 1, wins: 1, bestScore: 400, bestTime: 20 };
+    const entries = Cloud.collectLeaderboardEntries({ best: { run: 1200 }, stats: st }, 'u1', '  Вася   Пупкин ', '2026-01-21');
+    eq(entries.length, 3, 'only wins + run best');
+    const byKey = {};
+    entries.forEach(e => { byKey[e.boardKey] = e.entry; });
+    eq(byKey['classic-easy'].score, 777);
+    eq(byKey['classic-easy'].name, 'Вася Пупкин');
+    eq(byKey.run.score, 1200);
+    eq(byKey['daily-2026-01-21'].score, 400);
+    eq(byKey['classic-mid'], undefined, 'loss must not be published');
+  });
+
+  test('облако: слияние прогресса не теряет рекорды и идемпотентно', () => {
+    const Cloud = Sapper.cloud;
+    const local = { best: { easy: 500, mid: 0, hard: 0, run: 100 }, stats: S.emptyStats(), recentGames: [], trainer: [], challenges: [] };
+    local.stats.games = 5; local.stats.wins = 3; local.stats.classic.easy = { games: 4, wins: 2, bestScore: 500, bestTime: 40 };
+    local.stats.meta.treasures = 10;
+    local.stats.daily.dates['2026-01-20'] = { games: 1, wins: 1, bestScore: 100, bestTime: 30, medal: 'silver', perfect: false };
+    local.recentGames = [{ at: 100, seed: 'a', mode: 'classic', diff: 'easy', won: true, score: 100, time: 20 }];
+    local.trainer = [{ id: 't1', at: 100, seed: 'a' }];
+    local.challenges = [{ id: 'c1', at: 100, mode: 'classic', diff: 'easy', seed: 'a', mine: { won: true, score: 200, time: 20 } }];
+
+    const cloud = { best: { easy: 900, mid: 300, hard: 0, run: 50 }, stats: S.emptyStats(), recentGames: [], trainer: [], challenges: [] };
+    cloud.stats.games = 7; cloud.stats.wins = 4; cloud.stats.bestStreak = 5; cloud.stats.classic.easy = { games: 6, wins: 3, bestScore: 900, bestTime: 35 };
+    cloud.stats.meta.treasures = 6;
+    cloud.stats.daily.dates['2026-01-21'] = { games: 1, wins: 1, bestScore: 300, bestTime: 25, medal: 'gold', perfect: true };
+    cloud.stats.daily.streak = 2; cloud.stats.daily.bestStreak = 3; cloud.stats.daily.lastDate = '2026-01-21';
+    cloud.recentGames = [{ at: 200, seed: 'b', mode: 'run', won: false, score: 50, time: 10 }];
+    cloud.trainer = [{ id: 't2', at: 200, seed: 'b' }];
+    cloud.challenges = [{ id: 'c1', at: 200, mode: 'classic', diff: 'easy', seed: 'a', mine: { won: true, score: 350, time: 15 } }];
+
+    const merged = Cloud.mergeProgress(local, cloud);
+    eq(merged.best.easy, 900); eq(merged.best.mid, 300); eq(merged.best.run, 100);
+    eq(merged.stats.games, 7); eq(merged.stats.wins, 4); eq(merged.stats.bestStreak, 5);
+    eq(merged.stats.classic.easy.bestScore, 900);
+    eq(merged.stats.classic.easy.bestTime, 35, 'smaller time is better');
+    eq(merged.stats.meta.treasures, 10);
+    ok(merged.stats.daily.dates['2026-01-20'] && merged.stats.daily.dates['2026-01-21'], 'daily dates union');
+    eq(merged.stats.daily.dates['2026-01-20'].medal, 'silver');
+    eq(merged.stats.daily.dates['2026-01-21'].medal, 'gold');
+    eq(merged.stats.daily.streak, 2);
+    eq(merged.recentGames.length, 2);
+    eq(merged.recentGames[0].seed, 'b', 'newest game first');
+    eq(merged.trainer.length, 2);
+    eq(merged.challenges.length, 1);
+    eq(merged.challenges[0].mine.score, 350, 'better challenge result wins');
+    const again = Cloud.mergeProgress(merged, cloud);
+    eq(JSON.stringify(again), JSON.stringify(merged), 'merge must be idempotent');
+  });
+
+  test('кооператив: код комнаты из алфавита без похожих символов', () => {
+    const Cloud = Sapper.cloud;
+    let n = 0;
+    const code = Cloud.makeCoopCode(() => { n = (n + 0.17) % 1; return n; });
+    eq(code.length, 5);
+    ok(Cloud.validCoopCode(code), 'generated code must be valid: ' + code);
+    ok(!/[IO01]/.test(code), 'code must avoid ambiguous characters');
+    eq(Cloud.normalizeCoopCode(' ab-c2 9 '), 'ABC29');
+    ok(!Cloud.validCoopCode('ABC'), 'short code is invalid');
+    ok(!Cloud.validCoopCode('ABCDE!'), 'symbols are invalid');
+  });
+
+  test('кооператив: очередь ходов по кругу и для вышедшего игрока', () => {
+    const Cloud = Sapper.cloud;
+    const order = ['u1', 'u2', 'u3'];
+    eq(Cloud.nextCoopTurn(order, 'u1'), 'u2');
+    eq(Cloud.nextCoopTurn(order, 'u2'), 'u3');
+    eq(Cloud.nextCoopTurn(order, 'u3'), 'u1');
+    eq(Cloud.nextCoopTurn(order, 'unknown'), 'u1');
+    eq(Cloud.nextCoopTurn([], 'u1'), '');
+  });
+
+  test('кооператив: фильтр допустимых действий', () => {
+    const Cloud = Sapper.cloud;
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'open', i: 12, extra: 'x', uid: 'hack' })), JSON.stringify({ kind: 'open', i: 12 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'flag', i: 0 })), JSON.stringify({ kind: 'flag', i: 0 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'chord', i: 40 })), JSON.stringify({ kind: 'chord', i: 40 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'scan', i: 5 })), JSON.stringify({ kind: 'scan', i: 5 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'safe', i: 5 })), JSON.stringify({ kind: 'safe', i: 5 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'buy', item: 'shield' })), JSON.stringify({ kind: 'buy', item: 'shield' }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'nextRound' })), JSON.stringify({ kind: 'nextRound' }));
+    eq(Cloud.sanitizeCoopAction({ kind: 'open', i: -1 }), null);
+    eq(Cloud.sanitizeCoopAction({ kind: 'open', i: 1.5 }), null);
+    eq(Cloud.sanitizeCoopAction({ kind: 'buy', item: 'cheat' }), null);
+    eq(Cloud.sanitizeCoopAction({ kind: 'hack' }), null);
+    eq(Cloud.sanitizeCoopAction(null), null);
+  });
+
   // --- runner ---
   const list = document.getElementById('list');
   const summary = document.getElementById('summary');

@@ -1,0 +1,41 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "schema": {
+          ".validate": "newData.isNumber() && newData.val() == 1"
+        },
+        "nickname": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+        },
+        "progress": {
+          ".validate": "newData.hasChildren()"
+        },
+        "updatedAtMs": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "boards": {
+      "$board": {
+        ".read": true,
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "($board.matches(/^classic-(easy|mid|hard)$/) || $board == 'run' || $board.matches(/^daily-[0-9]{4}-[0-9]{2}-[0-9]{2}$/)) && newData.hasChildren(['uid', 'name', 'score', 'time', 'updatedAtMs']) && newData.child('uid').val() == $uid && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 100000000 && newData.child('time').isNumber() && newData.child('time').val() >= 0 && newData.child('time').val() <= 1000000 && newData.child('updatedAtMs').isNumber()"
+        }
+      }
+    },
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && $code.matches(/^[A-Z0-9]{5}$/) && ((!data.exists() && newData.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && (data.child('players').hasChild(auth.uid) || (newData.exists() && newData.child('players').hasChild(auth.uid)))))",
+        ".validate": "newData.hasChildren(['hostUid', 'mode', 'diff', 'seed', 'status', 'players', 'order', 'turnUid', 'seq']) && (newData.child('mode').val() == 'classic' || newData.child('mode').val() == 'run') && (newData.child('diff').val() == 'easy' || newData.child('diff').val() == 'mid' || newData.child('diff').val() == 'hard') && newData.child('seed').isString() && newData.child('seed').val().length > 0 && newData.child('seed').val().length <= 64 && (newData.child('status').val() == 'lobby' || newData.child('status').val() == 'playing' || newData.child('status').val() == 'won' || newData.child('status').val() == 'lost') && newData.child('players').hasChildren() && newData.child('order').hasChildren() && newData.child('turnUid').isString() && newData.child('seq').isNumber() && newData.child('seq').val() >= 0 && newData.child('seq').val() <= 100000"
+      }
+    }
+  }
+}
