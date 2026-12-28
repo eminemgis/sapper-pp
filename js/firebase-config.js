@@ -9,6 +9,9 @@ window.SAPPER_FIREBASE_CONFIG = {
   storageBucket: 'minesweeper-3c9b0.firebasestorage.app',
   messagingSenderId: '1026092063700',
   appId: '1:1026092063700:web:1ef90c44a3ade491425441',
-  measurementId: 'G-PRG7JE8W75'
+  measurementId: 'G-PRG7JE8W75',
+  // Optional: reCAPTCHA v3 site key for Firebase App Check (anti-abuse).
+  // Leave empty to disable; see README → «Безопасность и честность рейтинга».
+  appCheckSiteKey: ''
 };
 

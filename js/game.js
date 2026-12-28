@@ -6,6 +6,8 @@
   const Sapper = window.Sapper;
   const C = Sapper.core, S = Sapper.store, V = Sapper.solver, A = Sapper.audio;
   const Cloud = Sapper.cloud;
+  const CloudUI = Sapper.cloudUI;
+  const Panels = Sapper.panels;
   const { DIFFS, RUN_ROUNDS, COMBO_MS, SHOP, ACHIEVEMENTS, THEMES } = C;
   const $ = id => document.getElementById(id);
   const boardEl = $('board');
@@ -836,21 +838,6 @@
     bad.forEach(i => { if (!old.has(i) && cells[i]) cells[i].el.classList.add('conflict'); });
   }
 
-  function applyTheme() {
-    const stats = S.loadStats();
-    if (!S.isThemeUnlocked(p.theme, stats)) {
-      p.theme = 'default';
-      S.savePrefs();
-    }
-    const theme = THEMES[p.theme] || THEMES.default;
-    const keys = new Set();
-    Object.values(THEMES).forEach(t => Object.keys(t.vars).forEach(k => keys.add(k)));
-    keys.forEach(k => {
-      if (theme.vars[k]) document.documentElement.style.setProperty(k, theme.vars[k]);
-      else document.documentElement.style.removeProperty(k);
-    });
-  }
-
   function applyAccessibility() {
     document.body.classList.toggle('reduce-motion', p.reduceMotion);
     document.body.classList.toggle('color-blind', p.colorBlind);
@@ -859,7 +846,7 @@
     $('reduceMotion').checked = p.reduceMotion;
     $('colorBlind').checked = p.colorBlind;
     $('hintToggle').checked = hintMode;
-    applyTheme();
+    Panels.applyTheme();
     fitBoardCell();
   }
 
@@ -1575,7 +1562,9 @@
       u.searchParams.set('cw', rec.won ? '1' : '0');
       u.searchParams.set('cs', String(Number(rec.score) || 0));
       u.searchParams.set('ct', String(Number(rec.time) || 0));
-    } else if (withChallenge && activeChallenge && activeChallenge.challenger) {
+    } else if (withChallenge && activeChallenge && activeChallenge.challenger &&
+               activeChallenge.seed === meta.seed && activeChallenge.mode === meta.mode &&
+               activeChallenge.diff === meta.diff && (activeChallenge.dateKey || '') === (meta.dateKey || '')) {
       u.searchParams.set('cw', activeChallenge.challenger.won ? '1' : '0');
       u.searchParams.set('cs', String(Number(activeChallenge.challenger.score) || 0));
       u.searchParams.set('ct', String(Number(activeChallenge.challenger.time) || 0));
@@ -1858,635 +1847,6 @@
     $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новый забег';
     syncResultCoopButtons();
     showResultOverlay();
-  }
-
-  function openReview() {
-    if (!reviewData) { setStatus('Разбор доступен после проигрыша.'); return; }
-    const body = $('reviewBody');
-    body.textContent = '';
-    const r = reviewData;
-    const coord = i => `стр. ${Math.floor(i / cfg.w) + 1}, стлб. ${(i % cfg.w) + 1}`;
-    const pct = r.prob == null ? '—' : (r.exact ? '' : '≈') + Math.round(r.prob * 100) + '%';
-    const p = document.createElement('p');
-    p.textContent = `Ход ${r.move}: вы открыли мину (${coord(r.fatalIdx)}). По открытым цифрам вероятность мины в этой клетке была ${pct}.`;
-    body.appendChild(p);
-    const hp = document.createElement('p');
-    hp.textContent = r.hint
-      ? `В тот момент был гарантированный ход: ${r.hint.kind === 'safe' ? 'безопасная клетка' : 'мина'} — ${coord(r.hint.index)}. ${r.hint.reason}.`
-      : 'Гарантированного хода по доступным цифрам не было — нужно было оценивать вероятности или открывать более безопасную клетку.';
-    body.appendChild(hp);
-    if (r.conflicts.length) {
-      const cp = document.createElement('p');
-      cp.textContent = `Флаги противоречили открытым цифрам: ${r.conflicts.length}. Такие клетки подсвечены на схеме.`;
-      body.appendChild(cp);
-    }
-    const wrap = document.createElement('div');
-    wrap.className = 'review-board-wrap';
-    const grid = document.createElement('div');
-    grid.className = 'review-board';
-    grid.style.gridTemplateColumns = `repeat(${cfg.w}, 20px)`;
-    r.state.forEach((c, i) => {
-      const el = document.createElement('div');
-      el.className = 'review-cell';
-      if (c.open && !c.mine) el.classList.add('open');
-      if (c.flag) el.classList.add('flag');
-      if (r.hint && r.hint.index === i) el.classList.add(r.hint.kind === 'safe' ? 'hint-safe' : 'hint-mine');
-      if (r.conflicts.includes(i)) el.classList.add('conflict');
-      if (i === r.fatalIdx) el.classList.add('fatal');
-      el.textContent = i === r.fatalIdx ? '💣' :
-        (r.hint && r.hint.index === i ? (r.hint.kind === 'safe' ? '✓' : '!') :
-          (c.flag ? '⚑' : (c.open ? (c.adj || '') : '')));
-      grid.appendChild(el);
-    });
-    wrap.appendChild(grid);
-    body.appendChild(wrap);
-    $('reviewOverlay').classList.add('show');
-  }
-
-  function openStats() {
-    const s = S.loadStats();
-    const rate = (w, g) => g ? Math.round(w / g * 100) + '%' : '—';
-    const row = (name, v) => `<tr><td>${name}</td><td>${v.games}</td><td>${v.wins}</td><td>${rate(v.wins, v.games)}</td><td>${v.bestScore}</td>${v.bestTime !== undefined ? `<td>${C.fmtTime(v.bestTime)}</td>` : '<td>—</td>'}</tr>`;
-    const dailyRec = s.daily.dates[C.dateKey()] || { games: 0, wins: 0, bestScore: 0 };
-    const body = $('statsBody');
-    body.innerHTML = `
-      <p>Всего игр: <b>${s.games}</b> · побед: <b>${s.wins}</b> · текущая серия: <b>${s.currentStreak}</b> · лучшая серия: <b>${s.bestStreak}</b></p>
-      <table class="stats-table"><thead><tr><th>Режим</th><th>Игр</th><th>Побед</th><th>Винрейт</th><th>Рекорд</th><th>Лучшее время</th></tr></thead><tbody>
-        ${row('Лёгкий', s.classic.easy)}
-        ${row('Средний', s.classic.mid)}
-        ${row('Сложный', s.classic.hard)}
-        ${row('Забег', s.run)}
-        ${row('Сегодня', dailyRec)}
-      </tbody></table>
-      <p>Ежедневная серия: <b>${s.daily.streak}</b> (лучшая ${s.daily.bestStreak}) · рекорд дня: <b>${dailyRec.bestScore}</b></p>`;
-
-    const calTitle = document.createElement('h3');
-    calTitle.textContent = 'Ежедневное испытание — последние 14 дней';
-    const cal = document.createElement('div');
-    cal.className = 'daily-calendar';
-    const today = new Date();
-    for (let off = 13; off >= 0; off--) {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - off);
-      const key = C.dateKey(d);
-      const rec = s.daily.dates[key];
-      const el = document.createElement('div');
-      el.className = 'daily-day' + (off === 0 ? ' today' : '') + (rec ? (rec.wins ? ' won' : ' lost') : '') + (rec && rec.medal ? ' ' + rec.medal : '');
-      const mark = rec ? (rec.medal === 'gold' ? '🥇' : rec.medal === 'silver' ? '🥈' : rec.wins ? '✓' : '✖') : '·';
-      el.innerHTML = `<b>${d.getDate()}</b><span>${mark}</span><small>${rec ? rec.bestScore : ''}</small>`;
-      el.title = key + (rec ? ` · игр: ${rec.games} · побед: ${rec.wins} · рекорд: ${rec.bestScore}` : ' · нет игр');
-      cal.appendChild(el);
-    }
-    body.appendChild(calTitle);
-    body.appendChild(cal);
-
-    const recent = S.getRecentGames();
-    if (recent.length) {
-      const title = document.createElement('h3');
-      title.textContent = 'Последние партии';
-      const list = document.createElement('div');
-      list.className = 'recent-list';
-      recent.forEach(rec => {
-        const item = document.createElement('div');
-        item.className = 'recent-game';
-        const info = document.createElement('div');
-        const label = rec.daily ? `День ${rec.dateKey}` :
-          (rec.mode === 'run' ? `Забег · раунд ${rec.round || 1}` : `Классика · ${DIFFS[rec.diff] ? DIFFS[rec.diff].name : rec.diff}`);
-        const title = document.createElement('b'); title.textContent = label;
-        const result = document.createElement('span'); result.textContent = `${rec.won ? 'Победа' : 'Поражение'} · ${rec.score} очков · ${C.fmtTime(rec.time)}`;
-        const seedEl = document.createElement('small'); seedEl.textContent = rec.seed;
-        info.appendChild(title); info.appendChild(result); info.appendChild(seedEl);
-        const btn = document.createElement('button');
-        btn.textContent = '↻ Повторить';
-        btn.addEventListener('click', () => replayRecord(rec));
-        item.appendChild(info);
-        item.appendChild(btn);
-        list.appendChild(item);
-      });
-      body.appendChild(title);
-      body.appendChild(list);
-    }
-
-    $('statsOverlay').classList.add('show');
-  }
-
-  function openAchievements() {
-    const s = S.loadStats();
-    const unlocked = s.achievements || {};
-    const done = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
-    const body = $('achievementsBody');
-    body.textContent = '';
-    const title = document.createElement('h3');
-    title.textContent = `Открыто ${done} из ${ACHIEVEMENTS.length}`;
-    const bar = document.createElement('div');
-    bar.className = 'achievement-progress';
-    const fill = document.createElement('div');
-    fill.style.width = (ACHIEVEMENTS.length ? Math.round(done / ACHIEVEMENTS.length * 100) : 0) + '%';
-    bar.appendChild(fill);
-    const grid = document.createElement('div');
-    grid.className = 'achievement-grid';
-    ACHIEVEMENTS.forEach(a => {
-      const isUnlocked = !!unlocked[a.id];
-      const current = Math.min(a.goal, Math.max(0, Number(a.value(s)) || 0));
-      const card = document.createElement('div');
-      card.className = 'achievement-card' + (isUnlocked ? ' unlocked' : '');
-      card.innerHTML = `<span class="achievement-icon">${a.icon}</span><div><b>${a.name}</b><p>${a.desc}</p><small>${isUnlocked ? 'Получено' : current + ' / ' + a.goal}</small></div>`;
-      grid.appendChild(card);
-    });
-    body.appendChild(title);
-    body.appendChild(bar);
-    body.appendChild(grid);
-    $('achievementsOverlay').classList.add('show');
-  }
-
-  function openAppearance() {
-    const s = S.loadStats();
-    const body = $('appearanceBody');
-    body.textContent = '';
-    const title = document.createElement('h3');
-    title.textContent = 'Тема поля';
-    const grid = document.createElement('div');
-    grid.className = 'theme-grid';
-    Object.entries(THEMES).forEach(([id, theme]) => {
-      const isUnlocked = S.isThemeUnlocked(id, s);
-      const btn = document.createElement('button');
-      btn.className = 'theme-btn' + (p.theme === id ? ' on' : '');
-      btn.disabled = !isUnlocked;
-      const lockAchievement = ACHIEVEMENTS.find(a => a.id === theme.unlock);
-      btn.textContent = (p.theme === id ? '✓ ' : '') + theme.name + (isUnlocked ? '' : ' 🔒');
-      btn.title = isUnlocked ? 'Применить тему' : ('Откроется за достижение «' + (lockAchievement ? lockAchievement.name : theme.unlock) + '»');
-      if (theme.vars['--accent']) btn.style.borderColor = theme.vars['--accent'];
-      btn.addEventListener('click', () => {
-        p.theme = id;
-        S.savePrefs();
-        applyTheme();
-        openAppearance();
-      });
-      grid.appendChild(btn);
-    });
-    body.appendChild(title);
-    body.appendChild(grid);
-    const note = document.createElement('p');
-    note.textContent = 'Новые темы открываются за достижения. Масштаб поля, палитра для дальтоников и уменьшение анимаций находятся на верхней панели.';
-    body.appendChild(note);
-    $('appearanceOverlay').classList.add('show');
-  }
-
-  function renderTrainerPuzzle(item) {
-    const body = $('trainerBody');
-    body.textContent = '';
-    const h = document.createElement('h3');
-    h.textContent = 'Мини-задача';
-    body.appendChild(h);
-    const info = document.createElement('p');
-    const coord = i => `стр. ${Math.floor(i / item.w) + 1}, стлб. ${(i % item.w) + 1}`;
-    const hint = item.hint;
-    info.textContent = hint
-      ? `Найдите гарантированный ход: ${hint.kind === 'safe' ? 'безопасную клетку' : 'мину'}. Подсказка: ${hint.reason}.`
-      : `Гарантированного хода не было. Выберите клетку, которую стоило открыть: ошибка была в ${coord(item.fatalIdx)} (риск ${item.prob == null ? 'неизвестен' : (item.exact ? '' : '≈') + Math.round(item.prob * 100) + '%'}).`;
-    body.appendChild(info);
-
-    const wrap = document.createElement('div');
-    wrap.className = 'review-board-wrap';
-    const grid = document.createElement('div');
-    grid.className = 'review-board';
-    grid.style.gridTemplateColumns = `repeat(${item.w}, 20px)`;
-    const result = document.createElement('p');
-    result.className = 'trainer-result';
-    let solved = false;
-
-    item.cells.forEach((c, i) => {
-      const el = document.createElement('div');
-      el.className = 'review-cell' + (c.open ? ' open' : '') + (!c.open ? ' closed' : '') + (c.flag ? ' flag' : '');
-      if (c.open && !c.mine && c.count) { el.textContent = String(c.count); el.classList.add('n' + c.count); }
-      if (c.flag) el.textContent = '⚑';
-      if (!c.open && !c.flag) {
-        el.classList.add('trainer-pick');
-        el.addEventListener('click', () => {
-          if (solved) return;
-          const target = hint ? hint.index : item.fatalIdx;
-          const ok = i === target;
-          if (ok) {
-            solved = true;
-            el.classList.add(hint && hint.kind === 'mine' ? 'mine' : 'hint');
-            result.textContent = hint
-              ? `Верно. ${hint.kind === 'safe' ? 'Эта клетка безопасна' : 'Здесь мина'}: ${hint.reason}.`
-              : 'Верно: это была более безопасная зона для анализа. В исходной партии в другой клетке была мина.';
-            result.className = 'trainer-result ok';
-          } else {
-            el.classList.add('bad');
-            result.textContent = i === item.fatalIdx
-              ? `Это и была ошибка: здесь мина (риск ${item.prob == null ? 'неизвестен' : Math.round(item.prob * 100) + '%'}).`
-              : 'Не этот ход. Подумайте, какая цифра даёт точный вывод.';
-            result.className = 'trainer-result bad';
-          }
-        });
-      }
-      grid.appendChild(el);
-    });
-    wrap.appendChild(grid);
-    body.appendChild(wrap);
-    body.appendChild(result);
-
-    const actions = document.createElement('div');
-    actions.className = 'close-row';
-    const back = document.createElement('button');
-    back.textContent = '← К списку';
-    back.addEventListener('click', openTrainer);
-    const replay = document.createElement('button');
-    replay.textContent = '↻ Открыть этот сид';
-    replay.addEventListener('click', () => {
-      replayRecord({ seed: item.seed, mode: item.mode, diff: item.diff, daily: item.mode === 'daily', dateKey: item.dateKey || '' });
-      $('trainerOverlay').classList.remove('show');
-    });
-    actions.appendChild(back);
-    actions.appendChild(replay);
-    body.appendChild(actions);
-  }
-
-  function openTrainer() {
-    const body = $('trainerBody');
-    body.textContent = '';
-    const items = S.getTrainerItems();
-    const intro = document.createElement('p');
-    intro.textContent = items.length
-      ? 'Позиции сохраняются из проигрышей с разбором. Выберите задачу и найдите безопасный ход или мину.'
-      : 'Пока пусто. Проиграйте партию и откройте разбор — позиция появится здесь автоматически.';
-    body.appendChild(intro);
-    if (!items.length) { $('trainerOverlay').classList.add('show'); return; }
-
-    const list = document.createElement('div');
-    list.className = 'recent-games';
-    items.forEach(item => {
-      const row = document.createElement('div');
-      row.className = 'recent-game';
-      const meta = document.createElement('div');
-      meta.className = 'recent-meta';
-      const label = item.mode === 'daily' ? `Ежедневное испытание ${item.dateKey || ''}` : (item.mode === 'run' ? `Забег, раунд ${item.round || '?'}` : `Классика · ${DIFFS[item.diff] ? DIFFS[item.diff].name : item.diff}`);
-      const top = document.createElement('b');
-      top.textContent = `Ход ${item.move} · ${label}`;
-      const small = document.createElement('small');
-      const hint = item.hint;
-      small.textContent = hint
-        ? `Был гарантированный ${hint.kind === 'safe' ? 'безопасный ход' : 'флаг'}`
-        : `Ошибка: риск ${item.prob == null ? '—' : Math.round(item.prob * 100) + '%'}`;
-      meta.appendChild(top);
-      meta.appendChild(small);
-      const trainBtn = document.createElement('button');
-      trainBtn.textContent = 'Тренировать';
-      trainBtn.addEventListener('click', () => renderTrainerPuzzle(item));
-      const delBtn = document.createElement('button');
-      delBtn.textContent = 'Удалить';
-      delBtn.addEventListener('click', () => { S.removeTrainerItem(item.id); openTrainer(); });
-      row.appendChild(meta);
-      row.appendChild(trainBtn);
-      row.appendChild(delBtn);
-      list.appendChild(row);
-    });
-    body.appendChild(list);
-    $('trainerOverlay').classList.add('show');
-  }
-
-  function openChallenges() {
-    const body = $('challengeBody');
-    body.textContent = '';
-    const items = S.getChallenges();
-    const intro = document.createElement('p');
-    intro.textContent = 'Соревнование по сиду: отправьте ссылку-вызов с вашим результатом. Друг откроет то же поле и увидит сравнение. Здесь хранятся локальные вызовы по сидам.';
-    body.appendChild(intro);
-
-    const current = challengeMeta();
-    const currentBox = document.createElement('div');
-    currentBox.className = 'challenge-current';
-    const curTitle = document.createElement('b');
-    curTitle.textContent = 'Текущий сид';
-    const curMeta = document.createElement('div');
-    curMeta.className = 'small-note';
-    curMeta.textContent = `${current.mode === 'daily' ? 'Ежедневное испытание ' + current.dateKey : (current.mode === 'run' ? 'Забег' : 'Классика · ' + (DIFFS[current.diff] ? DIFFS[current.diff].name : current.diff))} · сид ${current.seed}`;
-    const curRow = document.createElement('div');
-    curRow.className = 'close-row';
-    const copyBtn = document.createElement('button');
-    copyBtn.className = 'primary';
-    copyBtn.textContent = lastResult ? 'Скопировать вызов с моим результатом' : 'Скопировать ссылку на этот сид';
-    copyBtn.addEventListener('click', copyChallengeLink);
-    curRow.appendChild(copyBtn);
-    currentBox.appendChild(curTitle);
-    currentBox.appendChild(curMeta);
-    currentBox.appendChild(curRow);
-    if (activeChallenge && activeChallenge.challenger) {
-      const cmp = document.createElement('p');
-      cmp.textContent = 'Активный вызов: ' + challengeResultText(activeChallenge.challenger, activeChallenge) + challengeSummaryText();
-      currentBox.appendChild(cmp);
-    }
-    body.appendChild(currentBox);
-
-    if (!items.length) {
-      const empty = document.createElement('p');
-      empty.textContent = 'Пока нет сохранённых вызовов. Откройте ссылку с результатом или скопируйте свой вызов.';
-      body.appendChild(empty);
-      $('challengeOverlay').classList.add('show');
-      return;
-    }
-
-    const list = document.createElement('div');
-    list.className = 'recent-games';
-    items.forEach(item => {
-      const row = document.createElement('div');
-      row.className = 'recent-game';
-      const meta = document.createElement('div');
-      meta.className = 'recent-meta';
-      const label = item.mode === 'daily' ? `Ежедневное испытание ${item.dateKey || ''}` : (item.mode === 'run' ? 'Забег' : `Классика · ${DIFFS[item.diff] ? DIFFS[item.diff].name : item.diff}`);
-      const top = document.createElement('b');
-      top.textContent = `${label} · сид ${item.seed}`;
-      const small = document.createElement('small');
-      const ch = item.challenger;
-      const mine = item.mine;
-      const cmp = (ch && mine) ? S.compareChallengeResult(mine, ch) : 0;
-      const verdict = !ch ? 'Нет результата соперника' : !mine ? 'Ваш результат ещё не записан' : (cmp > 0 ? 'Вы впереди' : cmp < 0 ? 'Лидирует вызов' : 'Ничья');
-      small.textContent = `Соперник: ${ch ? `${ch.score} / ${C.fmtTime(ch.time)}${ch.won ? '' : ' (проигр.)'}` : '—'} · Вы: ${mine ? `${mine.score} / ${C.fmtTime(mine.time)}${mine.won ? '' : ' (проигр.)'}` : '—'} · ${verdict}`;
-      meta.appendChild(top);
-      meta.appendChild(small);
-
-      const playBtn = document.createElement('button');
-      playBtn.textContent = 'Играть';
-      playBtn.addEventListener('click', () => {
-        replayRecord({ seed: item.seed, mode: item.mode, diff: item.diff, daily: item.mode === 'daily', dateKey: item.dateKey || '' });
-        if (item.challenger) {
-          activeChallenge = { seed: item.seed, mode: item.mode, diff: item.diff, dateKey: item.dateKey || '', challenger: item.challenger };
-          setStatus('Вызов: ' + challengeResultText(item.challenger, item) + ' · играйте на этом же сиде.', 'win');
-        }
-        $('challengeOverlay').classList.remove('show');
-      });
-      const copy = document.createElement('button');
-      copy.textContent = 'Ссылка';
-      copy.addEventListener('click', async () => {
-        const u = new URL(location.href);
-        u.searchParams.set('seed', item.seed);
-        u.searchParams.set('mode', item.mode === 'daily' ? 'classic' : item.mode);
-        if (item.mode !== 'run') u.searchParams.set('diff', item.diff || 'easy');
-        if (item.mode === 'daily') { u.searchParams.set('daily', '1'); u.searchParams.set('diff', item.diff || 'easy'); }
-        if (item.challenger) {
-          u.searchParams.set('cw', item.challenger.won ? '1' : '0');
-          u.searchParams.set('cs', String(Number(item.challenger.score) || 0));
-          u.searchParams.set('ct', String(Number(item.challenger.time) || 0));
-          u.searchParams.set('res', challengeResultText(item.challenger, item));
-        }
-        await copyToClipboard(u.toString(), 'Ссылка на вызов скопирована.');
-      });
-      row.appendChild(meta);
-      row.appendChild(playBtn);
-      row.appendChild(copy);
-      list.appendChild(row);
-    });
-    body.appendChild(list);
-    $('challengeOverlay').classList.add('show');
-  }
-
-  // ---------- Cloud account / sync / leaderboard UI ----------
-  let leaderboardBoard = 'classic-easy';
-  let leaderboardToken = 0;
-
-  function makeEl(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = text;
-    return node;
-  }
-
-  function leaderboardTabs() {
-    return [
-      ['classic-easy', 'Лёгкий'],
-      ['classic-mid', 'Средний'],
-      ['classic-hard', 'Сложный'],
-      ['run', 'Забег'],
-      ['daily-' + C.dateKey(), 'Сегодня']
-    ];
-  }
-
-  function renderLeaderboardTabs() {
-    const wrap = $('leaderboardTabs');
-    if (!wrap) return;
-    wrap.textContent = '';
-    const tabs = leaderboardTabs();
-    if (!tabs.some(t => t[0] === leaderboardBoard)) leaderboardBoard = tabs[0][0];
-    tabs.forEach(([key, label]) => {
-      const btn = makeEl('button', key === leaderboardBoard ? 'on' : '', label);
-      btn.type = 'button';
-      btn.addEventListener('click', () => {
-        if (leaderboardBoard === key) return;
-        leaderboardBoard = key;
-        renderLeaderboardTabs();
-        loadLeaderboard();
-      });
-      wrap.appendChild(btn);
-    });
-  }
-
-  function renderLeaderboardRows(rows) {
-    const body = $('leaderboardBody');
-    body.textContent = '';
-    const st = Cloud ? Cloud.getState() : null;
-    const myUid = st && st.user ? st.user.uid : '';
-    if (!rows.length) {
-      const empty = makeEl('p', null, 'Пока в этом рейтинге никого нет. Победите и войдите через «☁️ Облако», чтобы попасть в список.');
-      body.appendChild(empty);
-      return;
-    }
-    const table = makeEl('table', 'stats-table leaderboard-table');
-    const thead = document.createElement('thead');
-    const headRow = document.createElement('tr');
-    ['№', 'Игрок', 'Очки', 'Время'].forEach(label => {
-      const th = document.createElement('th');
-      th.textContent = label;
-      headRow.appendChild(th);
-    });
-    thead.appendChild(headRow);
-    table.appendChild(thead);
-    const tbody = document.createElement('tbody');
-    rows.forEach((row, index) => {
-      const tr = document.createElement('tr');
-      if (row.uid === myUid) tr.className = 'me';
-      const rank = makeEl('td', null, String(index + 1));
-      const name = makeEl('td', 'name', row.name + (row.uid === myUid ? ' (вы)' : ''));
-      const score = makeEl('td', null, String(row.score));
-      const time = makeEl('td', null, row.time > 0 ? C.fmtTime(row.time) : '—');
-      tr.appendChild(rank); tr.appendChild(name); tr.appendChild(score); tr.appendChild(time);
-      tbody.appendChild(tr);
-    });
-    table.appendChild(tbody);
-    body.appendChild(table);
-  }
-
-  async function loadLeaderboard() {
-    const body = $('leaderboardBody');
-    if (!body) return;
-    const token = ++leaderboardToken;
-    body.textContent = '';
-    body.appendChild(makeEl('p', null, 'Загрузка рейтинга…'));
-    if (!Cloud) {
-      body.textContent = '';
-      body.appendChild(makeEl('p', 'cloud-status err', 'Облачный модуль не загружен.'));
-      return;
-    }
-    try {
-      const rows = await Cloud.fetchLeaderboard(leaderboardBoard);
-      if (token !== leaderboardToken) return;
-      renderLeaderboardRows(rows);
-    } catch (err) {
-      if (token !== leaderboardToken) return;
-      body.textContent = '';
-      body.appendChild(makeEl('p', 'cloud-status err', err && err.message ? err.message : String(err)));
-    }
-  }
-
-  function openLeaderboard() {
-    $('leaderboardOverlay').classList.add('show');
-    if (leaderboardBoard.indexOf('daily-') === 0) leaderboardBoard = 'daily-' + C.dateKey();
-    renderLeaderboardTabs();
-    loadLeaderboard();
-  }
-
-  function renderCloud(errorText) {
-    const body = $('cloudBody');
-    if (!body || !Cloud) return;
-    const st = Cloud.getState();
-    body.textContent = '';
-
-    if (!st.configured) {
-      body.appendChild(makeEl('p', 'cloud-status err', 'Firebase не настроен: нет js/firebase-config.js.'));
-      return;
-    }
-    if (st.fileProtocol) {
-      body.appendChild(makeEl('p', 'cloud-status', 'Локальный запуск (file://): игра и рекорды работают как раньше, а вход, синхронизация и рейтинг доступны на опубликованном сайте по http(s).'));
-    }
-    if (errorText && errorText !== st.message) {
-      body.appendChild(makeEl('p', 'cloud-status err', errorText));
-    }
-
-    if (st.status === 'unavailable') {
-      if (!st.fileProtocol && st.message && st.message !== errorText) body.appendChild(makeEl('p', 'cloud-status err', st.message));
-      if (!st.fileProtocol) {
-        const retryBtn = makeEl('button', null, 'Повторить подключение');
-        retryBtn.addEventListener('click', async () => {
-          retryBtn.disabled = true;
-          retryBtn.textContent = 'Подключение…';
-          await Cloud.retry();
-          renderCloud();
-        });
-        body.appendChild(retryBtn);
-      }
-      return;
-    }
-
-    if (!st.available) {
-      body.appendChild(makeEl('p', null, 'Загрузка Firebase…'));
-      return;
-    }
-
-    if (!st.user) {
-      body.appendChild(makeEl('p', null, 'Войдите через Google, чтобы синхронизировать рекорды, статистику, достижения, ежедневные результаты, историю партий, тренажёр и вызовы между устройствами. Рейтинг можно смотреть и без входа.'));
-      if (st.message) body.appendChild(makeEl('p', 'cloud-status err', st.message));
-      const signInBtn = makeEl('button', 'primary', 'Войти через Google');
-      signInBtn.addEventListener('click', async () => {
-        signInBtn.disabled = true;
-        signInBtn.textContent = 'Вход…';
-        try {
-          await Cloud.signInGoogle();
-          renderCloud();
-        } catch (err) {
-          renderCloud(err && err.message ? err.message : String(err));
-        }
-      });
-      body.appendChild(signInBtn);
-      return;
-    }
-
-    const who = st.user.email || st.user.name || 'Google-аккаунт';
-    body.appendChild(makeEl('p', 'cloud-status ok', 'Вы вошли: ' + who));
-    if (st.syncing) {
-      body.appendChild(makeEl('p', 'cloud-status', 'Синхронизация…'));
-    } else if (st.status === 'error') {
-      body.appendChild(makeEl('p', 'cloud-status err', st.message || 'Ошибка синхронизации.'));
-    } else if (st.status === 'synced') {
-      const at = st.lastSyncAt ? new Date(st.lastSyncAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-      body.appendChild(makeEl('p', 'cloud-status ok', 'Прогресс синхронизирован' + (at ? ' в ' + at : '') + '.'));
-    } else {
-      body.appendChild(makeEl('p', 'cloud-status', 'Ожидание синхронизации…'));
-    }
-
-    const nickRow = makeEl('div', 'cloud-row');
-    const nickLabel = makeEl('label', null, 'Имя в рейтинге:');
-    nickLabel.htmlFor = 'cloudNickname';
-    const nickInput = document.createElement('input');
-    nickInput.type = 'text';
-    nickInput.id = 'cloudNickname';
-    nickInput.maxLength = 24;
-    nickInput.placeholder = 'Игрок';
-    nickInput.value = st.nickname;
-    const saveNick = makeEl('button', null, 'Сохранить имя');
-    saveNick.addEventListener('click', async () => {
-      saveNick.disabled = true;
-      saveNick.textContent = 'Сохранение…';
-      try {
-        await Cloud.setNickname(nickInput.value);
-        renderCloud();
-      } catch (err) {
-        renderCloud(err && err.message ? err.message : String(err));
-      }
-    });
-    nickInput.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); saveNick.click(); }
-    });
-    nickRow.appendChild(nickLabel);
-    nickRow.appendChild(nickInput);
-    nickRow.appendChild(saveNick);
-    body.appendChild(nickRow);
-
-    body.appendChild(makeEl('p', null, 'Синхронизируются рекорды, статистика, достижения, ежедневные результаты, история последних партий, тренажёр и вызовы. Текущая незавершённая партия и настройки звука/вида остаются на устройстве.'));
-
-    const actions = makeEl('div', 'cloud-actions');
-    const syncBtn = makeEl('button', 'primary', 'Синхронизировать сейчас');
-    syncBtn.disabled = !!st.syncing;
-    syncBtn.addEventListener('click', async () => {
-      syncBtn.disabled = true;
-      syncBtn.textContent = 'Синхронизация…';
-      try {
-        await Cloud.syncNow();
-        renderCloud();
-      } catch (err) {
-        renderCloud(err && err.message ? err.message : String(err));
-      }
-    });
-    const outBtn = makeEl('button', null, 'Выйти');
-    outBtn.addEventListener('click', async () => {
-      outBtn.disabled = true;
-      try {
-        await Cloud.signOut();
-        renderCloud();
-      } catch (err) {
-        renderCloud(err && err.message ? err.message : String(err));
-      }
-    });
-    actions.appendChild(syncBtn);
-    actions.appendChild(outBtn);
-    body.appendChild(actions);
-  }
-
-  function openCloud() {
-    $('cloudOverlay').classList.add('show');
-    renderCloud();
-  }
-
-  function updateCloudButton() {
-    const btn = $('cloudBtn');
-    if (!btn || !Cloud) return;
-    const st = Cloud.getState();
-    if (st.user) {
-      btn.textContent = st.syncing ? '☁️ Синхр…' : '☁️ Облако ✓';
-      btn.title = st.status === 'error' ? 'Облако: ошибка синхронизации' : 'Облако: вход выполнен';
-    } else {
-      btn.textContent = '☁️ Облако';
-      btn.title = 'Аккаунт и синхронизация прогресса';
-    }
   }
 
   // ---------- Co-op rooms UI / sync ----------
@@ -3041,67 +2401,56 @@
     maybeAutoJoinCoop();
   }
 
+  // Panels stay DOM-only; game state is injected through accessors.
+  Panels.init({
+    setStatus: (text, kind) => setStatus(text, kind),
+    replayRecord: rec => replayRecord(rec),
+    copyToClipboard: (text, okMsg) => copyToClipboard(text, okMsg),
+    copyChallengeLink: () => copyChallengeLink(),
+    challengeMeta: () => challengeMeta(),
+    challengeResultText: (rec, meta) => challengeResultText(rec, meta),
+    challengeSummaryText: () => challengeSummaryText(),
+    getLastResult: () => lastResult,
+    getActiveChallenge: () => activeChallenge,
+    setActiveChallenge: v => { activeChallenge = v; },
+    getReviewData: () => reviewData,
+    getCfg: () => cfg
+  });
+
+  // In the shop Escape keeps its old meaning and starts the next round.
+  Sapper.a11y.onEscape('shopOverlay', () => nextRoundFromShop());
+
   // ---------- Input / wiring ----------
+  // Dialogs own the keyboard while open: Sapper.a11y traps Tab/Escape,
+  // and the game hotkeys below are ignored until the dialog is closed.
+  // Dialogs own the keyboard while open: Sapper.a11y traps Tab/Escape,
+  // and the game hotkeys below are ignored until the dialog is closed.
+  // Text inputs keep their native keys; focused buttons/links/cells keep native
+  // Enter/Space activation (keyboard accessibility), while game hotkeys still work.
   document.addEventListener('keydown', e => {
-    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-    if ($('leaderboardOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('leaderboardOverlay').classList.remove('show');
-      return;
-    }
-    if ($('cloudOverlay').classList.contains('show')) {
-      if (e.key === 'Escape') $('cloudOverlay').classList.remove('show');
-      return;
-    }
-    if ($('coopOverlay').classList.contains('show')) {
-      if (e.key === 'Escape') $('coopOverlay').classList.remove('show');
-      return;
-    }
-    if ($('statsOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('statsOverlay').classList.remove('show');
-      return;
-    }
-    if ($('achievementsOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('achievementsOverlay').classList.remove('show');
-      return;
-    }
-    if ($('appearanceOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('appearanceOverlay').classList.remove('show');
-      return;
-    }
-    if ($('trainerOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('trainerOverlay').classList.remove('show');
-      return;
-    }
-    if ($('challengeOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('challengeOverlay').classList.remove('show');
-      return;
-    }
-    if ($('reviewOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('reviewOverlay').classList.remove('show');
-      return;
-    }
-    if ($('helpOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('helpOverlay').classList.remove('show');
-      return;
-    }
-    if ($('shopOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') nextRoundFromShop();
-      return;
-    }
-    if ($('resultOverlay').classList.contains('show')) {
-      if (e.key === 'Escape' || e.key === 'Enter') $('resultOverlay').classList.remove('show');
-      return;
-    }
+    const target = e.target;
+    if (target && /INPUT|TEXTAREA|SELECT/.test(target.tagName)) return;
+    if (document.querySelector('.overlay.show')) return;
     const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (moves[e.key]) {
       e.preventDefault();
       const [dx, dy] = moves[e.key];
       const x = C.clamp((cursor % cfg.w) + dx, 0, cfg.w - 1);
       const y = C.clamp(Math.floor(cursor / cfg.w) + dy, 0, cfg.h - 1);
-      setCursor(y * cfg.w + x); return;
+      setCursor(y * cfg.w + x);
+      // Move DOM focus with the board cursor so Enter/Space activate exactly this cell.
+      const cel = cells[cursor] && cells[cursor].el;
+      if (cel && document.activeElement !== cel) { try { cel.focus({ preventScroll: true }); } catch (_) {} }
+      return;
     }
-    if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); onLeft(cursor); }
-    else if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') onRight(cursor);
+    if (e.code === 'Space' || e.key === 'Enter') {
+      // Focused controls (toolbar buttons, cells, links) activate natively.
+      if (target && target.closest && target.closest('button, a, [role="button"]')) return;
+      e.preventDefault();
+      onLeft(cursor);
+      return;
+    }
+    if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') onRight(cursor);
     else if (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы' || e.key === 'і' || e.key === 'І') {
       if (scanArmed) { setScanArmed(false); setStatus('Сканер отменён.'); return; }
       if (paused) { setStatus('Снимите паузу, чтобы пользоваться сканером.'); return; }
@@ -3118,7 +2467,7 @@
     else if (e.key === 't' || e.key === 'T' || e.key === 'е' || e.key === 'Е') { $('trainToggle').checked = !$('trainToggle').checked; $('trainToggle').dispatchEvent(new Event('change')); }
     else if (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') toggleSide();
     else if (e.key === 'd' || e.key === 'D' || e.key === 'в' || e.key === 'В') startDaily();
-    else if (e.key === 'u' || e.key === 'U' || e.key === 'г' || e.key === 'Г') openStats();
+    else if (e.key === 'u' || e.key === 'U' || e.key === 'г' || e.key === 'Г') Panels.openStats();
     else if (['1', '2', '3'].includes(e.key) && mode === 'classic') startClassic(['easy', 'mid', 'hard'][Number(e.key) - 1]);
   });
 
@@ -3250,18 +2599,18 @@
   $('helpBtn').addEventListener('click', () => $('helpOverlay').classList.add('show'));
   $('closeHelp').addEventListener('click', () => $('helpOverlay').classList.remove('show'));
   $('helpOverlay').addEventListener('click', e => { if (e.target === $('helpOverlay')) $('helpOverlay').classList.remove('show'); });
-  $('statsBtn').addEventListener('click', openStats);
+  $('statsBtn').addEventListener('click', Panels.openStats);
   $('statsClose').addEventListener('click', () => $('statsOverlay').classList.remove('show'));
   $('shareCardBtn').addEventListener('click', downloadResultCard);
   $('statsOverlay').addEventListener('click', e => { if (e.target === $('statsOverlay')) $('statsOverlay').classList.remove('show'); });
-  $('achievementsBtn').addEventListener('click', openAchievements);
+  $('achievementsBtn').addEventListener('click', Panels.openAchievements);
   $('achievementsClose').addEventListener('click', () => $('achievementsOverlay').classList.remove('show'));
   $('achievementsOverlay').addEventListener('click', e => { if (e.target === $('achievementsOverlay')) $('achievementsOverlay').classList.remove('show'); });
-  $('leaderboardBtn').addEventListener('click', openLeaderboard);
+  $('leaderboardBtn').addEventListener('click', CloudUI.openLeaderboard);
   $('leaderboardClose').addEventListener('click', () => $('leaderboardOverlay').classList.remove('show'));
-  $('leaderboardRefresh').addEventListener('click', loadLeaderboard);
+  $('leaderboardRefresh').addEventListener('click', CloudUI.loadLeaderboard);
   $('leaderboardOverlay').addEventListener('click', e => { if (e.target === $('leaderboardOverlay')) $('leaderboardOverlay').classList.remove('show'); });
-  $('cloudBtn').addEventListener('click', openCloud);
+  $('cloudBtn').addEventListener('click', CloudUI.openCloud);
   $('cloudClose').addEventListener('click', () => $('cloudOverlay').classList.remove('show'));
   $('cloudOverlay').addEventListener('click', e => { if (e.target === $('cloudOverlay')) $('cloudOverlay').classList.remove('show'); });
   $('coopBtn').addEventListener('click', openCoop);
@@ -3269,18 +2618,19 @@
   $('coopOverlay').addEventListener('click', e => { if (e.target === $('coopOverlay')) $('coopOverlay').classList.remove('show'); });
   $('coopBannerOpen').addEventListener('click', openCoop);
   $('coopPassBtn').addEventListener('click', passCoopTurn);
-  $('appearanceBtn').addEventListener('click', openAppearance);
+  $('appearanceBtn').addEventListener('click', Panels.openAppearance);
   $('appearanceClose').addEventListener('click', () => $('appearanceOverlay').classList.remove('show'));
   $('appearanceOverlay').addEventListener('click', e => { if (e.target === $('appearanceOverlay')) $('appearanceOverlay').classList.remove('show'); });
+  $('challengeBtn').addEventListener('click', Panels.openChallenges);
   $('challengeClose').addEventListener('click', () => $('challengeOverlay').classList.remove('show'));
   $('challengeOverlay').addEventListener('click', e => { if (e.target === $('challengeOverlay')) $('challengeOverlay').classList.remove('show'); });
-  $('reviewBtn').addEventListener('click', openReview);
+  $('reviewBtn').addEventListener('click', Panels.openReview);
   $('reviewReplay').addEventListener('click', replayCurrentSeed);
   $('reviewClose').addEventListener('click', () => $('reviewOverlay').classList.remove('show'));
   $('reviewOverlay').addEventListener('click', e => { if (e.target === $('reviewOverlay')) $('reviewOverlay').classList.remove('show'); });
-  $('trainerBtn').addEventListener('click', openTrainer);
+  $('trainerBtn').addEventListener('click', Panels.openTrainer);
   $('trainerClose').addEventListener('click', () => $('trainerOverlay').classList.remove('show'));
-  $('trainerClear').addEventListener('click', () => { S.clearTrainer(); openTrainer(); });
+  $('trainerClear').addEventListener('click', () => { S.clearTrainer(); Panels.openTrainer(); });
   $('trainerOverlay').addEventListener('click', e => { if (e.target === $('trainerOverlay')) $('trainerOverlay').classList.remove('show'); });
   $('dailyBtn').addEventListener('click', startDaily);
   $('resumeBtn').addEventListener('click', restoreRun);
@@ -3364,8 +2714,8 @@
   window.addEventListener('pagehide', flushRunOnLeave);
 
   window.addEventListener('sapper:cloud-changed', () => {
-    updateCloudButton();
-    if ($('cloudOverlay').classList.contains('show')) renderCloud();
+    CloudUI.updateCloudButton();
+    if ($('cloudOverlay').classList.contains('show')) CloudUI.renderCloud();
     maybeAutoJoinCoop();
     if (coop) updateCoopUI();
     if ($('coopOverlay').classList.contains('show')) renderCoop();
@@ -3373,8 +2723,8 @@
   window.addEventListener('sapper:progress-synced', () => {
     updateHud();
     updateDailyBadge();
-    if ($('statsOverlay').classList.contains('show')) openStats();
-    if ($('achievementsOverlay').classList.contains('show')) openAchievements();
+    if ($('statsOverlay').classList.contains('show')) Panels.openStats();
+    if ($('achievementsOverlay').classList.contains('show')) Panels.openAchievements();
   });
 
   function spawnTitleSparks(el) {
@@ -3421,7 +2771,7 @@
   } catch (_) {}
   A.init();
   if (Cloud && Cloud.init) Cloud.init();
-  updateCloudButton();
+  CloudUI.updateCloudButton();
   applySideState();
   applyAccessibility();
   trainMode = p.trainMode;
@@ -3430,6 +2780,7 @@
   updateDailyBadge();
 
   let urlSeed = '', urlMode = '', urlDiff = '', urlRes = '', urlDaily = '', urlCoop = '';
+  let urlCw = '', urlCs = '', urlCt = '';
   try {
     const q = new URLSearchParams(location.search);
     urlSeed = q.get('seed') || '';
@@ -3438,6 +2789,9 @@
     urlRes = q.get('res') || '';
     urlDaily = q.get('daily') || '';
     urlCoop = q.get('coop') || '';
+    urlCw = q.get('cw') || '';
+    urlCs = q.get('cs') || '';
+    urlCt = q.get('ct') || '';
   } catch (_) {}
   if (urlCoop && Cloud && Cloud.normalizeCoopCode) {
     const code = Cloud.normalizeCoopCode(urlCoop);
@@ -3454,9 +2808,9 @@
     activeChallenge = {
       seed: meta.seed, mode: meta.mode, diff: meta.diff, dateKey: meta.dateKey,
       challenger: {
-        won: q.get('cw') === '1',
-        score: Number(q.get('cs')) || 0,
-        time: Number(q.get('ct')) || 0,
+        won: urlCw === '1',
+        score: Number(urlCs) || 0,
+        time: Number(urlCt) || 0,
         text: urlRes
       }
     };

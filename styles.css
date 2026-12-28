@@ -482,3 +482,13 @@
 .coop-score-break { margin-top:4px; font-size:11px; color: var(--muted); line-height:1.45; }
 .cell.last-move { box-shadow: inset 0 0 0 2px #ffd866; }
 #board.coop-locked .cell { cursor: not-allowed; }
+
+/* Keyboard focus: visible ring for keyboard users only, mouse/touch unchanged. */
+button:focus-visible, .cell:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cell:focus-visible { outline-offset: -2px; z-index: 3; }
+.seg button:focus-visible, .toolbar button:focus-visible { outline-offset: 1px; }
+.overlay .modal:focus { outline: none; }
+.overlay .modal :focus-visible { scroll-margin: 12px; }

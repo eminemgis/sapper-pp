@@ -1,0 +1,14 @@
+{
+  "name": "sapper-plus",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Сапёр+ — статическая игра «Сапёр» с режимами, рейтингом и кооперативом. Пакет нужен только для e2e-тестов, у сайта нет сборки.",
+  "scripts": {
+    "test": "playwright test",
+    "test:e2e": "playwright test",
+    "test:ci": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

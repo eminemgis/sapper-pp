@@ -5,7 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <title>Сапёр+: забег и магазин</title>
-  <link rel="stylesheet" href="styles.css?v=20261228d">
+  <link rel="stylesheet" href="styles.css?v=20261228e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Сапёр+">
 </head>
 <body>
 <div class="app">
@@ -156,14 +164,14 @@
            <span class="key">F</span> флаг · <span class="key">S</span> сканер · <span class="key">B</span> безопасное открытие<br>
            <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра</p>
       </div>
-      <div class="status card" id="status">Выберите режим. В забеге очки можно тратить в магазине между раундами.</div>
+      <div class="status card" id="status" role="status" aria-live="polite">Выберите режим. В забеге очки можно тратить в магазине между раундами.</div>
     </div>
   </div>
 </div>
 
-<div class="overlay" id="helpOverlay">
-  <div class="modal card">
-    <h2>Правила и механики</h2>
+<div class="overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="helpTitle">Правила и механики</h2>
     <ul>
       <li><b>Цель</b> — открыть все безопасные клетки. Первый клик всегда безопасен.</li>
       <li><b>На телефоне:</b> коснитесь клетки, чтобы открыть её, или удерживайте палец, чтобы поставить флаг. Также можно включить кнопку «⚑ Флаг». Большое поле прокручивается пальцем.</li>
@@ -184,8 +192,8 @@
   </div>
 </div>
 
-<div class="overlay" id="shopOverlay">
-  <div class="modal card">
+<div class="overlay" id="shopOverlay" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+  <div class="modal card" tabindex="-1">
     <h2 id="shopTitle">Магазин</h2>
     <p id="shopSubtitle">Раунд пройден. Потратьте банк на бонусы перед следующим раундом.</p>
     <div class="shop-top">
@@ -225,8 +233,8 @@
   </div>
 </div>
 
-<div class="overlay" id="resultOverlay">
-  <div class="modal card">
+<div class="overlay" id="resultOverlay" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+  <div class="modal card" tabindex="-1">
     <h2 id="resultTitle">Забег завершён</h2>
     <p id="resultSubtitle"></p>
     <div class="result-big" id="resultBig"></div>
@@ -241,86 +249,90 @@
   </div>
 </div>
 
-<div class="overlay" id="statsOverlay">
-  <div class="modal card">
-    <h2>📊 Статистика</h2>
+<div class="overlay" id="statsOverlay" role="dialog" aria-modal="true" aria-labelledby="statsTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="statsTitle">📊 Статистика</h2>
     <div id="statsBody"></div>
     <div class="close-row"><button class="primary" id="statsClose">Закрыть</button><button id="shareCardBtn">📸 Карточка результата</button></div>
   </div>
 </div>
 
-<div class="overlay" id="achievementsOverlay">
-  <div class="modal card">
-    <h2>🏆 Достижения</h2>
+<div class="overlay" id="achievementsOverlay" role="dialog" aria-modal="true" aria-labelledby="achievementsTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="achievementsTitle">🏆 Достижения</h2>
     <div id="achievementsBody"></div>
     <div class="close-row"><button class="primary" id="achievementsClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="appearanceOverlay">
-  <div class="modal card">
-    <h2>🎨 Настройки внешнего вида</h2>
+<div class="overlay" id="appearanceOverlay" role="dialog" aria-modal="true" aria-labelledby="appearanceTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="appearanceTitle">🎨 Настройки внешнего вида</h2>
     <div id="appearanceBody"></div>
     <div class="close-row"><button class="primary" id="appearanceClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="challengeOverlay">
-  <div class="modal card">
-    <h2>🏁 Вызовы по сиду</h2>
+<div class="overlay" id="challengeOverlay" role="dialog" aria-modal="true" aria-labelledby="challengeTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="challengeTitle">🏁 Вызовы по сиду</h2>
     <div id="challengeBody"></div>
     <div class="close-row"><button class="primary" id="challengeClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="reviewOverlay">
-  <div class="modal card">
-    <h2>🔎 Разбор партии</h2>
+<div class="overlay" id="reviewOverlay" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="reviewTitle">🔎 Разбор партии</h2>
     <div id="reviewBody"></div>
     <div class="close-row"><button id="reviewReplay">↻ Переиграть этот сид</button><button class="primary" id="reviewClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="trainerOverlay">
-  <div class="modal card">
-    <h2>🎯 Тренажёр из разборов</h2>
+<div class="overlay" id="trainerOverlay" role="dialog" aria-modal="true" aria-labelledby="trainerTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="trainerTitle">🎯 Тренажёр из разборов</h2>
     <div id="trainerBody"></div>
     <div class="close-row"><button id="trainerClear">Очистить</button><button class="primary" id="trainerClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="leaderboardOverlay">
-  <div class="modal card">
-    <h2>🏅 Рейтинг игроков</h2>
+<div class="overlay" id="leaderboardOverlay" role="dialog" aria-modal="true" aria-labelledby="leaderboardTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="leaderboardTitle">🏅 Рейтинг игроков</h2>
     <div id="leaderboardTabs" class="seg leaderboard-tabs"></div>
     <div id="leaderboardBody"></div>
     <div class="close-row"><button id="leaderboardRefresh">↻ Обновить</button><button class="primary" id="leaderboardClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="cloudOverlay">
-  <div class="modal card">
-    <h2>☁️ Аккаунт и синхронизация</h2>
+<div class="overlay" id="cloudOverlay" role="dialog" aria-modal="true" aria-labelledby="cloudTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="cloudTitle">☁️ Аккаунт и синхронизация</h2>
     <div id="cloudBody"></div>
     <div class="close-row"><button class="primary" id="cloudClose">Закрыть</button></div>
   </div>
 </div>
 
-<div class="overlay" id="coopOverlay">
-  <div class="modal card">
-    <h2>🤝 Кооператив</h2>
+<div class="overlay" id="coopOverlay" role="dialog" aria-modal="true" aria-labelledby="coopTitle">
+  <div class="modal card" tabindex="-1">
+    <h2 id="coopTitle">🤝 Кооператив</h2>
     <div id="coopBody"></div>
     <div class="close-row"><button class="primary" id="coopClose">Закрыть</button></div>
   </div>
 </div>
 
 <audio id="bgMusic" preload="none"></audio>
+<script src="js/pwa.js?v=20261228a" defer></script>
 <script src="js/core.js?v=20261228c" defer></script>
 <script src="js/storage.js?v=20261227h" defer></script>
 <script src="js/firebase-config.js?v=20261227h" defer></script>
 <script src="js/cloud.js?v=20261228b" defer></script>
 <script src="js/solver.js?v=20261227h" defer></script>
 <script src="js/audio.js?v=20261227h" defer></script>
-<script src="js/game.js?v=20261228d" defer></script>
+<script src="js/panels.js?v=20261228a" defer></script>
+<script src="js/cloud-ui.js?v=20261228a" defer></script>
+<script src="js/a11y.js?v=20261228a" defer></script>
+<script src="js/game.js?v=20261228g" defer></script>
 </body>
 </html>

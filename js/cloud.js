@@ -497,6 +497,26 @@
     });
   }
 
+  // Optional App Check attestation. Enabled only when the owner adds an
+  // appCheckSiteKey (reCAPTCHA v3) to js/firebase-config.js and enforces
+  // App Check for Realtime Database in Firebase Console. Never blocks play.
+  async function ensureAppCheck() {
+    const siteKey = window.SAPPER_FIREBASE_CONFIG && window.SAPPER_FIREBASE_CONFIG.appCheckSiteKey;
+    if (!siteKey || window.__sapperAppCheckInit) return;
+    window.__sapperAppCheckInit = true;
+    try {
+      if (!window.firebase.appCheck) await loadScript(SDK_BASE + 'firebase-app-check-compat.js');
+      if (typeof window.firebase.initializeAppCheck === 'function' && firebaseApp) {
+        window.firebase.initializeAppCheck(firebaseApp, {
+          provider: new window.firebase.appCheck.ReCaptchaV3Provider(siteKey),
+          isTokenAutoRefreshEnabled: true
+        });
+      } else if (window.firebase.appCheck && typeof window.firebase.appCheck().activate === 'function') {
+        window.firebase.appCheck().activate(siteKey, true);
+      }
+    } catch (_) { /* App Check is best-effort; normal Firebase auth still works */ }
+  }
+
   function ensureSdk() {
     if (sdkLoading) return sdkLoading;
     sdkLoading = (async () => {
@@ -516,6 +536,7 @@
           : window.firebase.initializeApp(window.SAPPER_FIREBASE_CONFIG);
         auth = window.firebase.auth();
         db = window.firebase.database();
+        await ensureAppCheck();
       }
       if (!authBound) {
         authBound = true;
@@ -615,18 +636,28 @@
         uid = state.user && state.user.uid;
         if (!uid) return null;
         const userRef = db.ref('users/' + uid);
-        const snap = await withTimeout(userRef.once('value'), 10000, DB_TIMEOUT_MSG);
-        const profile = snap.val();
-        const local = snapshotProgress();
-        const cloud = profile && profile.progress ? profile.progress : null;
-        const merged = cloud ? mergeProgress(local, cloud) : local;
         const nickname = getLocalNickname();
-        await withTimeout(userRef.set({
-          schema: 1,
-          nickname,
-          progress: merged,
-          updatedAtMs: Date.now()
-        }), 10000, DB_TIMEOUT_MSG);
+        // Read-modify-write inside an RTDB transaction: if another device changes
+        // the profile concurrently, the callback re-runs with the fresh server
+        // value and merges again instead of overwriting the other device's progress.
+        let mergedFallback = null;
+        const result = await withTimeout(userRef.transaction(current => {
+          const local = snapshotProgress();
+          const cloud = current && current.progress ? current.progress : null;
+          const merged = cloud ? mergeProgress(local, cloud) : local;
+          mergedFallback = merged;
+          return {
+            schema: 1,
+            nickname,
+            progress: merged,
+            updatedAtMs: Date.now()
+          };
+        }, undefined, false), 10000, DB_TIMEOUT_MSG);
+        if (!result || !result.committed) {
+          throw friendlyError('Не удалось синхронизировать прогресс: данные изменились. Повторите ещё раз.');
+        }
+        const saved = result.snapshot ? result.snapshot.val() : null;
+        const merged = (saved && saved.progress) || mergedFallback;
         applyProgress(merged);
         await withTimeout(publishBests(merged, uid, nickname), 10000, DB_TIMEOUT_MSG);
         state.lastSyncAt = Date.now();
