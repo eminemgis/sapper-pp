@@ -31,6 +31,24 @@
     perTurn: 4,
     costs: { open: 1, flag: 2, unflag: 0, chord: 2, scan: 1, safe: 1, buy: 0, nextRound: 0, pass: 0 }
   };
+  // Personal co-op contribution score. Reveal actions mirror team points and
+  // reward extra opened cells with a cap so one lucky cascade does not dominate.
+  const COOP_SCORE = {
+    openBase: 10, chordBase: 15, extraCell: 1, extraCap: 10, treasure: 150,
+    flagCorrect: 5, flagWrong: -5, scan: 4, defuse: 8, secondChance: -3, fatal: -10
+  };
+  function coopRevealPoints(kind, safeOpened, treasures, defused) {
+    const S = COOP_SCORE;
+    let pts = 0;
+    const safe = Math.max(0, Number(safeOpened) || 0);
+    if (safe > 0) {
+      pts += kind === 'chord' ? S.chordBase : S.openBase;
+      pts += Math.min(S.extraCap, safe - 1) * S.extraCell;
+      pts += Math.max(0, Number(treasures) || 0) * S.treasure;
+    }
+    pts += Math.max(0, Number(defused) || 0) * S.defuse;
+    return pts;
+  }
   const SHOP = {
     scan:   { price: 150, name: 'Сканер' },
     shield: { price: 350, name: 'Щит', max: 2 },
@@ -206,7 +224,8 @@
   }
 
   Sapper.core = {
-    DIFFS, RUN_ROUNDS, COMBO_MS, COOP_AP, SHOP, ACHIEVEMENTS, THEMES,
+    DIFFS, RUN_ROUNDS, COMBO_MS, COOP_AP, COOP_SCORE, SHOP, ACHIEVEMENTS, THEMES,
+    coopRevealPoints,
     xmur3, mulberry32, rngFor, makeSeed, setSeed, getSeed, rand,
     shuffle, shuffleWith, choice, neighbors, trainingArea, adjFor, generateBoard,
     fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity

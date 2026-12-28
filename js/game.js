@@ -126,6 +126,182 @@
     lastMoveSet.forEach(i => { if (cells[i]) renderCell(i); });
   }
 
+  // ---------- Co-op personal contribution score ----------
+  function makeCoopScore() { return { players: {}, flagOwners: {} }; }
+  function coopPlayerStats(uid) {
+    const sc = coop && coop.score;
+    return sc && sc.players && uid && sc.players[uid] ? sc.players[uid] : null;
+  }
+  function coopPlayerScore(uid) {
+    const sc = coop && coop.score;
+    if (!sc || !uid) return null;
+    if (!sc.players[uid]) {
+      sc.players[uid] = {
+        pts: 0, opened: 0, revealActions: 0, treasures: 0,
+        flags: 0, wrongFlags: 0, scans: 0, defused: 0,
+        secondChances: 0, fatal: 0, actions: 0
+      };
+    }
+    return sc.players[uid];
+  }
+  function coopScoreValue(uid) {
+    const ps = coopPlayerStats(uid);
+    return ps ? ps.pts : 0;
+  }
+  function coopMvpUid(room) {
+    if (!room) return '';
+    const players = room.players || {};
+    const order = (Array.isArray(room.order) ? room.order : Object.keys(players)).filter(uid => players[uid]);
+    if (order.length < 2) return '';
+    let best = '', bestStats = null;
+    order.forEach(uid => {
+      const p = coopPlayerStats(uid) || { pts: 0, opened: 0, wrongFlags: 0, fatal: 0, secondChances: 0 };
+      const mistakes = p.wrongFlags + p.fatal + p.secondChances;
+      if (!bestStats ||
+          p.pts > bestStats.pts ||
+          (p.pts === bestStats.pts && p.opened > bestStats.opened) ||
+          (p.pts === bestStats.pts && p.opened === bestStats.opened && mistakes < bestStats.mistakes)) {
+        best = uid;
+        bestStats = { pts: p.pts, opened: p.opened, mistakes };
+      }
+    });
+    return best;
+  }
+  function countDefusedMines() {
+    let n = 0;
+    for (let i = 0; i < cells.length; i++) if (cells[i] && cells[i].defused) n++;
+    return n;
+  }
+  function coopRoundEndedScore() {
+    const sc = coop && coop.score;
+    if (!sc) return;
+    const owners = sc.flagOwners || {};
+    Object.keys(owners).forEach(key => {
+      const uid = owners[key];
+      const i = Number(key);
+      const c = cells[i];
+      if (!uid || !c || !c.flag) return;
+      const ps = coopPlayerScore(uid);
+      if (!ps) return;
+      if (c.mine) { ps.flags++; ps.pts += C.COOP_SCORE.flagCorrect; }
+      else { ps.wrongFlags++; ps.pts += C.COOP_SCORE.flagWrong; }
+    });
+    sc.flagOwners = {};
+  }
+  // Applies one replayed co-op action and attributes its outcome to the actor.
+  function applyCoopActionWithScore(act) {
+    const sc = coop && coop.score;
+    if (!sc) { applyAction(act); return; }
+    const uid = act.uid;
+    const kind = act.kind;
+    const ps = coopPlayerScore(uid);
+    const flagIdx = kind === 'flag' ? Number(act.i) : -1;
+    const flagBefore = flagIdx >= 0 && cells[flagIdx] ? !!cells[flagIdx].flag : false;
+    const scanIdx = kind === 'scan' ? Number(act.i) : -1;
+    const scanBefore = scanIdx >= 0 && cells[scanIdx] ? cells[scanIdx].scan : '';
+    const before = {
+      ended,
+      opened: openedCount,
+      treasures: treasuresFound,
+      defused: countDefusedMines(),
+      life: runExtraLife,
+      lastResult
+    };
+    applyAction(act);
+    if (!ps) return;
+    ps.actions++;
+    if (kind === 'flag') {
+      const c = flagIdx >= 0 ? cells[flagIdx] : null;
+      if (c) {
+        if (c.flag && !flagBefore) sc.flagOwners[flagIdx] = uid;
+        else if (!c.flag) delete sc.flagOwners[flagIdx];
+      }
+    } else if (kind === 'scan') {
+      const c = scanIdx >= 0 ? cells[scanIdx] : null;
+      if (c && c.scan && !scanBefore) {
+        ps.scans++;
+        ps.pts += C.COOP_SCORE.scan;
+      }
+    } else if (kind === 'open' || kind === 'chord' || kind === 'safe') {
+      const secondChance = mode === 'run' && before.life > 0 && runExtraLife === 0;
+      if (secondChance) {
+        ps.secondChances++;
+        ps.pts += C.COOP_SCORE.secondChance;
+        sc.flagOwners = {};
+      } else {
+        const safeOpened = Math.max(0, openedCount - before.opened);
+        const treasures = Math.max(0, treasuresFound - before.treasures);
+        const defused = Math.max(0, countDefusedMines() - before.defused);
+        ps.pts += C.coopRevealPoints(kind, safeOpened, treasures, defused);
+        ps.opened += safeOpened;
+        ps.treasures += treasures;
+        ps.defused += defused;
+        if (safeOpened > 0) ps.revealActions++;
+        const newlyEnded = !before.ended && ended;
+        if (newlyEnded) {
+          const fatal = !!(lastResult && lastResult.won === false && lastResult !== before.lastResult);
+          if (fatal) { ps.fatal++; ps.pts += C.COOP_SCORE.fatal; }
+          coopRoundEndedScore();
+        }
+      }
+    }
+    if ($('resultOverlay').classList.contains('show')) renderCoopResultScores();
+  }
+  function renderCoopResultScores() {
+    const box = $('resultCoopScores');
+    if (!box) return;
+    if (!coop || !coop.room || !coop.score) {
+      box.style.display = 'none';
+      box.textContent = '';
+      return;
+    }
+    const room = coop.room;
+    const players = room.players || {};
+    const order = (Array.isArray(room.order) ? room.order : Object.keys(players)).filter(uid => players[uid]);
+    const mvp = coopMvpUid(room);
+    box.textContent = '';
+    const title = document.createElement('div');
+    title.className = 'coop-scores-title';
+    title.textContent = '🏅 Вклад игроков';
+    box.appendChild(title);
+    order.forEach(uid => {
+      const p = coopPlayerStats(uid) || {
+        pts: 0, opened: 0, revealActions: 0, treasures: 0,
+        flags: 0, wrongFlags: 0, scans: 0, defused: 0,
+        secondChances: 0, fatal: 0, actions: 0
+      };
+      const row = document.createElement('div');
+      row.className = 'coop-score-row' + (uid === mvp ? ' mvp' : '');
+      const head = document.createElement('div');
+      head.className = 'coop-score-head';
+      const name = document.createElement('span');
+      name.className = 'coop-score-name';
+      name.textContent = (players[uid].name || 'Игрок') +
+        (uid === coop.uid ? ' (вы)' : '') + (uid === mvp ? ' · ⭐ MVP' : '');
+      const pts = document.createElement('span');
+      pts.className = 'coop-score-pts';
+      pts.textContent = `${p.pts} очков`;
+      head.appendChild(name);
+      head.appendChild(pts);
+      const br = document.createElement('div');
+      br.className = 'coop-score-break';
+      const parts = [
+        `открыто клеток: ${p.opened}`,
+        `сокровища: ${p.treasures}`,
+        `флаги: ${p.flags}` + (p.wrongFlags ? ` (ошибочных: ${p.wrongFlags})` : ''),
+        `сканеры: ${p.scans}`
+      ];
+      if (p.defused) parts.push(`щиты: ${p.defused}`);
+      if (p.secondChances) parts.push(`второй шанс: ${p.secondChances}`);
+      if (p.fatal) parts.push(`подрыв: ${p.fatal}`);
+      br.textContent = parts.join(' · ');
+      row.appendChild(head);
+      row.appendChild(br);
+      box.appendChild(row);
+    });
+    box.style.display = '';
+  }
+
   function currentRoundCfg() {
     if (mode !== 'run') return { ...DIFFS[diffKey] };
     const r = RUN_ROUNDS[runRound];
@@ -1215,6 +1391,7 @@
     const challengeBtn = $('resultChallenge');
     if (replayBtn) replayBtn.style.display = hide ? 'none' : '';
     if (challengeBtn) challengeBtn.style.display = hide ? 'none' : '';
+    renderCoopResultScores();
   }
 
   function coopIsHost() {
@@ -2405,6 +2582,7 @@
     const list = document.createElement('div');
     list.className = 'coop-player-list';
     const roomAp = coopApLeft();
+    const roomMvp = (room.status === 'won' || room.status === 'lost') ? coopMvpUid(room) : '';
     order.forEach(uid => {
       if (!players[uid]) return;
       const row = document.createElement('div');
@@ -2414,9 +2592,11 @@
         (uid === room.hostUid ? ' · создатель' : '') + (uid === coop.uid ? ' (вы)' : '');
       const mark = document.createElement('span');
       mark.className = 'me';
-      mark.textContent = room.status === 'lobby'
+      const statusText = room.status === 'lobby'
         ? (uid === room.hostUid ? 'хост' : 'ждёт')
         : (room.status === 'playing' ? (room.turnUid === uid ? `ходит · ⚡ ${roomAp}/${C.COOP_AP.perTurn}` : '') : '');
+      const scoreText = `🏅 ${coopScoreValue(uid)}` + (uid === roomMvp ? ' ⭐ MVP' : '');
+      mark.textContent = statusText ? `${statusText} · ${scoreText}` : scoreText;
       row.appendChild(name);
       row.appendChild(mark);
       list.appendChild(row);
@@ -2425,6 +2605,7 @@
 
     if (room.status === 'lobby' || room.status === 'playing') {
       add('p', 'small-note', `Очки действия: ⚡ ${C.COOP_AP.perTurn} на ход. Открыть клетку, сканер или безопасное открытие — 1; флаг — 2 (снять — 0); chord — 2. Магазин в забеге очки действия не тратит.`);
+      add('p', 'small-note', `Личные очки вклада: открытие +${C.COOP_SCORE.openBase} (+${C.COOP_SCORE.extraCell} за каждую доп. клетку, до +${C.COOP_SCORE.extraCap}), chord +${C.COOP_SCORE.chordBase}, сокровище +${C.COOP_SCORE.treasure}, верный флаг +${C.COOP_SCORE.flagCorrect}, сканер +${C.COOP_SCORE.scan}, щит +${C.COOP_SCORE.defuse}; подрыв ${C.COOP_SCORE.fatal}, второй шанс ${C.COOP_SCORE.secondChance}, ошибочный флаг в конце ${C.COOP_SCORE.flagWrong}.`);
     }
 
     if (room.status === 'lobby') {
@@ -2703,6 +2884,7 @@
       coop.finishPromise = null;
       coop.pending = false;
       coop.pendingFromSeq = 0;
+      coop.score = makeCoopScore();
       $('coopOverlay').classList.remove('show');
       coopInitBoard(room);
       if (hadGame) {
@@ -2720,7 +2902,7 @@
         const act = actions['a' + nextSeq];
         if (!act) break;
         coop.appliedSeq = nextSeq;
-        applyAction(act);
+        applyCoopActionWithScore(act);
         setCoopLastMove(act);
         if (act.uid !== myUid && !ended) {
           setStatus(`${coopPlayerName(act.uid)}: ${describeCoopAction(act)}`);
@@ -2748,7 +2930,7 @@
     coop = {
       code, uid: st.user.uid, room: null, appliedSeq: 0, pending: false,
       pendingFromSeq: 0, unsubscribe: null, token, initialized: false,
-      finishedSent: '', gameNo: 0, finishPromise: null
+      finishedSent: '', gameNo: 0, finishPromise: null, score: makeCoopScore()
     };
     if (old && old.code && old.code !== code) {
       Cloud.leaveCoopRoom(old.code).catch(() => {});
