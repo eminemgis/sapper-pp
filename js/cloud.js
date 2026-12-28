@@ -346,6 +346,37 @@
     if (idx < 0) return list[0];
     return list[(idx + 1) % list.length];
   }
+  // Pure room update for a rematch in the same room: only the host may start it,
+  // and only after the previous game is finished. Returns { room } or { error }.
+  function planCoopRestart(room, uid, options, seed, now) {
+    if (!room || typeof room !== 'object') return { error: 'Комната не найдена.' };
+    if (room.hostUid !== uid) return { error: 'Начать новую игру может только создатель комнаты.' };
+    if (room.status !== 'won' && room.status !== 'lost') return { error: 'Новую игру можно начать только после завершения текущей.' };
+    const players = room.players && typeof room.players === 'object' ? room.players : {};
+    const order = (Array.isArray(room.order) ? room.order : Object.keys(players)).filter(x => players[x]);
+    if (!order.length) return { error: 'В комнате нет игроков.' };
+    const opts = options && typeof options === 'object' ? options : {};
+    const prevDiff = (room.diff === 'mid' || room.diff === 'hard') ? room.diff : 'easy';
+    const mode = opts.mode === undefined ? (room.mode === 'run' ? 'run' : 'classic') : (opts.mode === 'run' ? 'run' : 'classic');
+    const optDiff = (opts.diff === 'mid' || opts.diff === 'hard' || opts.diff === 'easy') ? opts.diff : '';
+    const diff = mode === 'run' ? 'easy' : (optDiff || prevDiff);
+    const stamp = now || Date.now();
+    const next = Object.assign({}, room, {
+      mode,
+      diff,
+      seed: String(seed || C.makeSeed()),
+      status: 'playing',
+      order,
+      turnUid: order[0],
+      seq: 0,
+      gameNo: (Number(room.gameNo) || 0) + 1,
+      startedAt: stamp,
+      finishedAt: 0,
+      updatedAt: stamp
+    });
+    delete next.actions;
+    return { room: next };
+  }
   function sanitizeCoopAction(action) {
     if (!action || typeof action !== 'object') return null;
     const kind = String(action.kind || '');
@@ -677,6 +708,7 @@
         order: [uid],
         turnUid: uid,
         seq: 0,
+        gameNo: 0,
         startedAt: 0,
         finishedAt: 0
       };
@@ -775,16 +807,42 @@
       room.order = order;
       room.status = 'playing';
       room.turnUid = order[0];
+      room.gameNo = (Number(room.gameNo) || 0) + 1;
+      room.seq = 0;
+      room.actions = {};
       room.startedAt = Date.now();
+      room.finishedAt = 0;
       room.updatedAt = room.startedAt;
-      room.seq = Number(room.seq) || 0;
-      if (!room.actions) room.actions = {};
       return room;
     }), 10000, DB_TIMEOUT_MSG);
     if (!result.committed) throw friendlyError(rejectMsg || 'Не удалось начать игру.');
     const started = result.snapshot ? result.snapshot.val() : null;
     if (!started) throw friendlyError('Комната не найдена.');
     return started;
+  }
+
+  // Start a fresh game in the same room after the previous one ended.
+  // Players stay in the room; actions and turn order are reset, seed is new.
+  async function restartCoopRoom(rawCode, options) {
+    const code = normalizeCoopCode(rawCode);
+    if (!validCoopCode(code)) throw friendlyError('Неверный код комнаты.');
+    const user = await requireCoopUser();
+    const uid = user.uid;
+    const ref = db.ref('rooms/' + code);
+    const seed = C.makeSeed();
+    const now = Date.now();
+    let plan = null;
+    const result = await withTimeout(ref.transaction(room => {
+      if (room === null || room === undefined) return null;
+      if (typeof room !== 'object') return room;
+      plan = planCoopRestart(room, uid, options, seed, now);
+      if (plan.error) return;
+      return plan.room;
+    }), 10000, DB_TIMEOUT_MSG);
+    if (!result.committed) throw friendlyError((plan && plan.error) || 'Не удалось начать новую игру.');
+    const restarted = result.snapshot ? result.snapshot.val() : null;
+    if (!restarted) throw friendlyError('Комната не найдена.');
+    return restarted;
   }
 
   async function sendCoopAction(rawCode, action) {
@@ -917,6 +975,7 @@
     joinCoopRoom,
     leaveCoopRoom,
     startCoopRoom,
+    restartCoopRoom,
     sendCoopAction,
     finishCoopRoom,
     subscribeCoopRoom,
@@ -932,6 +991,7 @@
     normalizeCoopCode,
     validCoopCode,
     nextCoopTurn,
+    planCoopRestart,
     sanitizeCoopAction
   };
 })();

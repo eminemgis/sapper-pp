@@ -1091,7 +1091,7 @@
         $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}${coop ? ' · Кооператив' : ''}`;
         $('resultBig').textContent = `${score} очков`;
         $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. ${challengeSummaryText()}`;
-        $('resultRestart').textContent = coop ? 'Закрыть' : 'Новая партия';
+        $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новая партия';
         syncResultCoopButtons();
         $('resultOverlay').classList.add('show');
       }
@@ -1162,7 +1162,7 @@
         $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}${coop ? ' · Кооператив' : ''}`;
         $('resultBig').textContent = `${score} очков`;
         $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. Сокровища: ${treasuresFound}/${treasuresTotal}.${challengeSummaryText()}`;
-        $('resultRestart').textContent = coop ? 'Закрыть' : 'Новая партия';
+        $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новая партия';
         syncResultCoopButtons();
         $('resultOverlay').classList.add('show');
       }
@@ -1177,11 +1177,21 @@
     if (challengeBtn) challengeBtn.style.display = hide ? 'none' : '';
   }
 
+  function coopIsHost() {
+    return !!(coop && coop.room && coop.room.hostUid === coop.uid);
+  }
+
+  function coopResultActionLabel() {
+    return coopIsHost() ? '🔄 Новая игра' : 'Закрыть';
+  }
+
   function coopFinish(result) {
     if (!coop || !coop.room) return;
     if (coop.finishedSent === result) return;
     coop.finishedSent = result;
-    if (Cloud && Cloud.finishCoopRoom) Cloud.finishCoopRoom(coop.code, result).catch(() => {});
+    if (Cloud && Cloud.finishCoopRoom) {
+      coop.finishPromise = Cloud.finishCoopRoom(coop.code, result).catch(() => {});
+    }
     updateCoopUI();
   }
 
@@ -1611,7 +1621,7 @@
     const bestLine = runScore >= best ? 'Это новый рекорд забега!' : `Рекорд забега: ${best}.`;
     const stats = `Раундов пройдено: ${runStats.roundsWon}/10 · Макс. комбо: ×${runStats.maxCombo} · Сокровищ: ${runStats.treasures} · Сканеров использовано: ${runStats.scansUsed} · Безопасных открытий: ${runStats.safeOpensUsed} · Обезврежено мин щитом: ${runStats.minesDefused} · Время в забеге: ${C.fmtTime(runStats.time)}`;
     $('resultDetail').textContent = `${bestLine} Банк: ${runBank}. ${stats}${challengeSummaryText()}`;
-    $('resultRestart').textContent = coop ? 'Закрыть' : 'Новый забег';
+    $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новый забег';
     syncResultCoopButtons();
     $('resultOverlay').classList.add('show');
   }
@@ -2246,6 +2256,35 @@
   }
 
   // ---------- Co-op rooms UI / sync ----------
+  function coopModeSelect(value) {
+    const sel = document.createElement('select');
+    sel.title = 'Режим комнаты';
+    [
+      ['classic-easy', 'Классика · Лёгкий 9×9'],
+      ['classic-mid', 'Классика · Средний 16×16'],
+      ['classic-hard', 'Классика · Сложный 30×16'],
+      ['run', 'Забег · 10 раундов']
+    ].forEach(([v, label]) => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      sel.appendChild(o);
+    });
+    const known = Array.prototype.some.call(sel.options, o => o.value === value);
+    sel.value = known ? value : 'classic-easy';
+    return sel;
+  }
+  function parseCoopModeValue(value) {
+    const parts = String(value || 'classic-easy').split('-');
+    return { mode: parts[0] === 'run' ? 'run' : 'classic', diff: parts[1] || 'easy' };
+  }
+  function coopModeValueFor(room) {
+    if (!room) return 'classic-easy';
+    if (room.mode === 'run') return 'run';
+    const d = DIFFS[room.diff] ? room.diff : 'easy';
+    return 'classic-' + d;
+  }
+
   function coopModeLabel(room) {
     if (!room) return '';
     if (room.mode === 'run') return 'Забег · 10 раундов';
@@ -2287,7 +2326,7 @@
     if ($('shopOverlay').classList.contains('show')) refreshShop();
   }
 
-  function renderCoopRoom(body, add) {
+  function renderCoopRoom(body, add, prevRestartMode) {
     const room = coop.room;
     const codeRow = document.createElement('div');
     codeRow.className = 'coop-row';
@@ -2363,6 +2402,33 @@
       add('p', 'cloud-status err', '💥 Команда подорвалась.');
     }
 
+    if (room.status === 'won' || room.status === 'lost') {
+      if (room.hostUid === coop.uid) {
+        add('p', null, 'Можно сразу начать новую игру в этой же комнате — второй игрок останется в комнате, приглашать его заново не нужно. Новое поле получит новый сид.');
+        const restartRow = document.createElement('div');
+        restartRow.className = 'coop-row';
+        const sel = coopModeSelect(prevRestartMode || coopModeValueFor(room));
+        sel.id = 'coopRestartMode';
+        const restartBtn = document.createElement('button');
+        restartBtn.className = 'primary';
+        restartBtn.textContent = '🔄 Новая игра';
+        restartBtn.disabled = coopBusy;
+        restartBtn.addEventListener('click', async () => {
+          const modeValue = sel.value;
+          coopBusy = true; coopError = '';
+          renderCoop();
+          try { await restartCoopGame(parseCoopModeValue(modeValue)); }
+          catch (err) { coopError = err && err.message ? err.message : String(err); }
+          finally { coopBusy = false; renderCoop(); }
+        });
+        restartRow.appendChild(sel);
+        restartRow.appendChild(restartBtn);
+        body.appendChild(restartRow);
+      } else {
+        add('p', null, 'Ожидаем, пока создатель комнаты начнёт новую игру. Выходить из комнаты и заходить заново не нужно.');
+      }
+    }
+
     const acts = room.actions && typeof room.actions === 'object'
       ? Object.keys(room.actions).map(k => room.actions[k]).filter(Boolean).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
       : [];
@@ -2397,6 +2463,7 @@
     if (!body || !Cloud) return;
     const prevCode = $('coopCodeInput') ? $('coopCodeInput').value : '';
     const prevMode = $('coopMode') ? $('coopMode').value : '';
+    const prevRestartMode = $('coopRestartMode') ? $('coopRestartMode').value : '';
     body.textContent = '';
     const add = (tag, cls, text) => {
       const el = document.createElement(tag);
@@ -2426,7 +2493,7 @@
       return;
     }
     if (coop) {
-      if (coop.room) renderCoopRoom(body, add);
+      if (coop.room) renderCoopRoom(body, add, prevRestartMode);
       else add('p', 'cloud-status', `Подключение к комнате ${coop.code}…`);
       return;
     }
@@ -2435,24 +2502,11 @@
       return;
     }
 
-    add('p', null, 'Создайте комнату и отправьте другу код или ссылку. В комнате до 2 игроков; ходы по очереди, поле и счёт общие. В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс. В кооперативе комбо и бонус за время отключены, чтобы счёт совпадал у всех.');
+    add('p', null, 'Создайте комнату и отправьте другу код или ссылку. В комнате до 2 игроков; ходы по очереди, поле и счёт общие. В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс. В кооперативе комбо и бонус за время отключены, чтобы счёт совпадал у всех. После конца партии создатель может сразу начать новую игру в той же комнате.');
     const rowMode = document.createElement('div');
     rowMode.className = 'coop-row';
-    const sel = document.createElement('select');
+    const sel = coopModeSelect(prevMode);
     sel.id = 'coopMode';
-    sel.title = 'Режим комнаты';
-    [
-      ['classic-easy', 'Классика · Лёгкий 9×9'],
-      ['classic-mid', 'Классика · Средний 16×16'],
-      ['classic-hard', 'Классика · Сложный 30×16'],
-      ['run', 'Забег · 10 раундов']
-    ].forEach(([v, label]) => {
-      const o = document.createElement('option');
-      o.value = v;
-      o.textContent = label;
-      sel.appendChild(o);
-    });
-    if (prevMode) sel.value = prevMode;
     const createBtn = document.createElement('button');
     createBtn.className = 'primary';
     createBtn.textContent = 'Создать комнату';
@@ -2490,8 +2544,7 @@
     coopError = ''; coopBusy = true;
     renderCoop();
     try {
-      const parts = String(modeVal || 'classic-easy').split('-');
-      const room = await Cloud.createCoopRoom({ mode: parts[0], diff: parts[1] || 'easy' });
+      const room = await Cloud.createCoopRoom(parseCoopModeValue(modeVal));
       coopPendingCode = '';
       await enterCoopRoom(room.code);
     } catch (err) {
@@ -2575,12 +2628,25 @@
         setStatus(`👤 ${name} покинул комнату.`);
       });
     }
-    if (room.status === 'playing' && !coop.initialized) {
+    const gameNo = Number(room.gameNo) || 0;
+    const isNewGame = room.status === 'playing' && (!coop.initialized || coop.gameNo !== gameNo);
+    if (isNewGame) {
+      const hadGame = coop.initialized;
       coop.initialized = true;
+      coop.gameNo = gameNo;
       coop.appliedSeq = 0;
       coop.finishedSent = '';
+      coop.finishPromise = null;
+      coop.pending = false;
+      coop.pendingFromSeq = 0;
       $('coopOverlay').classList.remove('show');
       coopInitBoard(room);
+      if (hadGame) {
+        const firstMove = room.turnUid === myUid ? 'Ваш ход.' : `Ход: ${coopPlayerName(room.turnUid)}.`;
+        setStatus(`🔄 Новая игра в комнате ${coop.code}! ${firstMove}`, 'win');
+        A.beep(660, .07, 'sine', .06);
+        setTimeout(() => A.beep(880, .09, 'sine', .06), 90);
+      }
     }
     if (coop.initialized) {
       const seqNow = Number(room.seq) || 0;
@@ -2618,7 +2684,7 @@
     coop = {
       code, uid: st.user.uid, room: null, appliedSeq: 0, pending: false,
       pendingFromSeq: 0, unsubscribe: null, token, initialized: false,
-      finishedSent: ''
+      finishedSent: '', gameNo: 0, finishPromise: null
     };
     if (old && old.code && old.code !== code) {
       Cloud.leaveCoopRoom(old.code).catch(() => {});
@@ -2647,6 +2713,24 @@
     updateCoopUI();
     renderCoop();
     if (msg) setStatus(msg);
+  }
+
+  async function restartCoopGame(options) {
+    if (!coop || !Cloud || !Cloud.restartCoopRoom) return;
+    const code = coop.code;
+    // If the local board just ended, wait for the room to record the result
+    // and for our room snapshot to reflect it before the restart transaction
+    // checks that the game is finished.
+    if (coop.finishPromise) {
+      try { await coop.finishPromise; } catch (_) {}
+      const deadline = Date.now() + 2000;
+      while (coop && coop.code === code && coop.room &&
+             coop.room.status === 'playing' && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+    }
+    if (!coop || coop.code !== code) return;
+    await Cloud.restartCoopRoom(code, options);
   }
 
   async function leaveCoop() {
@@ -2955,9 +3039,22 @@
   $('resultClose').addEventListener('click', () => $('resultOverlay').classList.remove('show'));
   $('resultReplay').addEventListener('click', replayCurrentSeed);
   $('resultChallenge').addEventListener('click', copyChallengeLink);
-  $('resultRestart').addEventListener('click', () => {
+  $('resultRestart').addEventListener('click', async () => {
     $('resultOverlay').classList.remove('show');
-    if (coop) { openCoop(); return; }
+    if (coop) {
+      if (coopIsHost()) {
+        coopError = '';
+        try { await restartCoopGame(); }
+        catch (err) {
+          coopError = err && err.message ? err.message : String(err);
+          setStatus(coopError);
+          openCoop();
+        }
+        return;
+      }
+      openCoop();
+      return;
+    }
     if (mode === 'run' && !isDaily) startRun(true);
     else startClassic(diffKey, false, isDaily);
   });

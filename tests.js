@@ -431,6 +431,44 @@
     eq(Cloud.sanitizeCoopAction(null), null);
   });
 
+  test('кооператив: новая игра в той же комнате сбрасывает партию', () => {
+    const Cloud = Sapper.cloud;
+    const base = {
+      code: 'ABCDE', hostUid: 'u1', mode: 'classic', diff: 'mid', seed: 'old-seed',
+      status: 'won', players: { u1: { name: 'A' }, u2: { name: 'B' } },
+      order: ['u2', 'u1'], turnUid: 'u1', seq: 42, gameNo: 1,
+      actions: { a1: { seq: 1, uid: 'u1', kind: 'open', i: 3 } },
+      startedAt: 100, finishedAt: 200, updatedAt: 200
+    };
+    const denied = Cloud.planCoopRestart(base, 'u2', {}, 'new-seed', 300);
+    ok(denied.error && !denied.room, 'non-host cannot restart');
+    const notFinished = Cloud.planCoopRestart(Object.assign({}, base, { status: 'playing' }), 'u1', {}, 'new-seed', 300);
+    ok(notFinished.error && !notFinished.room, 'cannot restart while playing');
+    const plan = Cloud.planCoopRestart(base, 'u1', {}, 'new-seed', 300);
+    ok(plan.room, 'host can restart: ' + plan.error);
+    eq(plan.room.status, 'playing');
+    eq(plan.room.seed, 'new-seed');
+    eq(plan.room.seq, 0);
+    eq(plan.room.gameNo, 2);
+    eq(plan.room.mode, 'classic');
+    eq(plan.room.diff, 'mid', 'same settings by default');
+    eq(plan.room.turnUid, 'u2', 'first player in order starts');
+    eq(JSON.stringify(plan.room.order), JSON.stringify(['u2', 'u1']));
+    ok(!('actions' in plan.room), 'actions are cleared');
+    eq(plan.room.finishedAt, 0);
+    eq(plan.room.updatedAt, 300);
+    eq(base.seq, 42, 'original room object is not mutated');
+    ok(base.actions, 'original actions are kept');
+    const run = Cloud.planCoopRestart(base, 'u1', { mode: 'run' }, 'seed-run', 400);
+    eq(run.room.mode, 'run');
+    eq(run.room.diff, 'easy');
+    const classic = Cloud.planCoopRestart(base, 'u1', { mode: 'classic', diff: 'hard' }, 'seed-c', 400);
+    eq(classic.room.mode, 'classic');
+    eq(classic.room.diff, 'hard');
+    const legacy = Cloud.planCoopRestart(Object.assign({}, base, { gameNo: undefined }), 'u1', {}, 's', 1);
+    eq(legacy.room.gameNo, 1, 'legacy room without gameNo gets 1');
+  });
+
   // --- runner ---
   const list = document.getElementById('list');
   const summary = document.getElementById('summary');
