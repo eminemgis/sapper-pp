@@ -5,6 +5,7 @@
 
   const Sapper = window.Sapper;
   const C = Sapper.core, S = Sapper.store, V = Sapper.solver, A = Sapper.audio;
+  const Cloud = Sapper.cloud;
   const { DIFFS, RUN_ROUNDS, COMBO_MS, SHOP, ACHIEVEMENTS, THEMES } = C;
   const $ = id => document.getElementById(id);
   const boardEl = $('board');
@@ -47,9 +48,83 @@
   let touchPress = null, suppressClickIdx = -1, suppressClickUntil = 0, touchContextUntil = 0;
   let lastTouchDownAt = 0, reviewToken = 0, suppressTouchCompat = false;
 
+  // Co-op room state: null in solo, otherwise { code, uid, room, appliedSeq, ... }.
+  let coop = null;
+  let coopError = '';
+  let coopPendingCode = '';
+  let coopJoiningCode = '';
+  let coopAutoJoinDone = false;
+  let coopBusy = false;
+  let lastMoveSet = new Set();
+
   const neighbors = i => C.neighbors(i, cfg.w, cfg.h);
 
   function setSeed(s) { seed = C.setSeed(s); return seed; }
+
+  // ---------- Co-op helpers ----------
+  function coopPlayerName(uid) {
+    const room = coop && coop.room;
+    const pl = room && room.players && uid ? room.players[uid] : null;
+    return pl && pl.name ? pl.name : 'Игрок';
+  }
+  function coopApLeft() {
+    if (!coop || !coop.room) return 0;
+    return Cloud && Cloud.coopRoomApLeft ? Cloud.coopRoomApLeft(coop.room) : C.COOP_AP.perTurn;
+  }
+  function coopMyTurn() {
+    if (!coop) return true;
+    if (coop.pending) return false;
+    if (!coop.room || coop.room.status !== 'playing') return false;
+    return coop.room.turnUid === coop.uid;
+  }
+  function coopCanAct() {
+    if (!coop) return true;
+    return coopMyTurn() && coopApLeft() > 0;
+  }
+  // Shop purchases cost no AP and stay available to both players once the
+  // shared shop phase is open (the room stays in "playing" status).
+  function coopCanBuy() {
+    if (!coop) return true;
+    if (coop.pending) return false;
+    return !!(coop.room && coop.room.status === 'playing');
+  }
+  function coopTurnBlockedText() {
+    if (!coop) return '';
+    if (!coop.room) return 'Подключение к комнате…';
+    if (coop.room.status === 'lobby') return 'Игра ещё не начата — дождитесь старта комнаты.';
+    if (coop.room.status === 'won' || coop.room.status === 'lost') return 'Игра в комнате завершена.';
+    if (coop.room.turnUid === coop.uid) {
+      if (coopApLeft() <= 0) return 'Очки действия закончились — ход переходит сопернику.';
+      return 'Дождитесь завершения предыдущего действия.';
+    }
+    return `Сейчас ход: ${coopPlayerName(coop.room.turnUid)} (⚡ ${coopApLeft()}/${C.COOP_AP.perTurn}). Подождите своей очереди.`;
+  }
+  function cellCoord(i) {
+    if (!Number.isInteger(i) || i < 0 || i >= cfg.w * cfg.h) return '';
+    return `(ряд ${Math.floor(i / cfg.w) + 1}, стлб. ${(i % cfg.w) + 1})`;
+  }
+  function describeCoopAction(act) {
+    if (!act) return '';
+    switch (act.kind) {
+      case 'open': return `открыл клетку ${cellCoord(Number(act.i))}`;
+      case 'flag': return `${act.on === false ? 'снял флаг' : 'поставил флаг'} ${cellCoord(Number(act.i))}`;
+      case 'chord': return `открыл соседей ${cellCoord(Number(act.i))}`;
+      case 'scan': return `просканировал клетку ${cellCoord(Number(act.i))}`;
+      case 'safe': return `открыл безопасную клетку ${cellCoord(Number(act.i))}`;
+      case 'buy': return `купил: ${({ scan: 'сканер', shield: 'щит', safe: 'безопасное открытие', life: 'второй шанс' })[act.item] || act.item}`;
+      case 'nextRound': return 'начал следующий раунд';
+      case 'pass': return 'завершил ход';
+      default: return 'ход';
+    }
+  }
+  function setCoopLastMove(act) {
+    const old = Array.from(lastMoveSet);
+    lastMoveSet.clear();
+    const idx = act ? Number(act.i) : NaN;
+    if (Number.isInteger(idx) && idx >= 0 && idx < cells.length) lastMoveSet.add(idx);
+    old.forEach(i => { if (cells[i]) renderCell(i); });
+    lastMoveSet.forEach(i => { if (cells[i]) renderCell(i); });
+  }
 
   function currentRoundCfg() {
     if (mode !== 'run') return { ...DIFFS[diffKey] };
@@ -69,7 +144,7 @@
     $('safeBtn').style.display = mode === 'run' ? '' : 'none';
     $('dailyBtn').classList.toggle('on', isDaily);
     if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
-    $('resumeBtn').style.display = (mode !== 'run' && S.loadRun()) ? '' : 'none';
+    $('resumeBtn').style.display = (mode !== 'run' && !coop && S.loadRun()) ? '' : 'none';
   }
 
   function resetRunState() {
@@ -240,6 +315,7 @@
     paused = false; pauseStartedAt = 0;
     clearHint();
     conflictSet = new Set();
+    lastMoveSet.clear();
     conflictVersion = -1;
     history = restore && Array.isArray(restore.history) ? restore.history : [];
     reviewData = null;
@@ -292,6 +368,7 @@
   }
 
   function startClassic(key, keepSeed, daily) {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы начать обычную игру.'); return; }
     mode = 'classic';
     runActive = false;
     isDaily = !!daily;
@@ -310,6 +387,7 @@
   function startDaily() { startClassic(diffKey, false, true); }
 
   function startRun(newRun, keepSeed) {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы начать обычную игру.'); return; }
     mode = 'run';
     isDaily = false;
     if (newRun || !runActive) {
@@ -329,6 +407,7 @@
   }
 
   function newGame() {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы начать новую игру.'); return; }
     scanArmed = false;
     $('scanBtn').classList.remove('armed');
     boardEl.classList.remove('scan-armed');
@@ -624,24 +703,63 @@
     A.beep(260, .08, 'square', .06);
   }
 
-  function onLeft(i) {
-    if (ended || paused) return;
-    if ($('shopOverlay').classList.contains('show') || $('resultOverlay').classList.contains('show') || $('statsOverlay').classList.contains('show')) return;
-    clearHint();
-    setCursor(i);
-    if (coarsePointer) {
-      if (hintMode) explainCell(i);
-      if (trainMode) renderTrainingHints();
+  function submitAction(action) {
+    if (!coop) { applyAction(action); return; }
+    const kind = action && action.kind;
+    const isBuy = kind === 'buy';
+    const isPass = kind === 'pass';
+    if (isBuy) {
+      if (!coopCanBuy()) {
+        setStatus(coop.pending ? 'Дождитесь завершения предыдущего действия.' : coopTurnBlockedText());
+        return;
+      }
+    } else if (isPass) {
+      if (!coopMyTurn()) { setStatus(coopTurnBlockedText()); return; }
+    } else if (!coopCanAct()) {
+      setStatus(coopTurnBlockedText()); return;
     }
-    if (scanArmed) { scan(i, { fromArmed: true }); return; }
-    const c = cells[i];
-    if (flagMode && !c.open) {
-      onRight(i);
-      setStatus(c.flag ? '⚑ Флаг поставлен.' : 'Флаг снят.');
+    const code = coop.code;
+    const clean = Cloud && Cloud.sanitizeCoopAction ? Cloud.sanitizeCoopAction(action) : action;
+    if (!clean) { setStatus('Недопустимое действие.'); return; }
+    const cost = Cloud && Cloud.coopActionCost ? Cloud.coopActionCost(clean) : 0;
+    const ap = coopApLeft();
+    if (!isBuy && cost > ap) {
+      setStatus(`Не хватает очков действия: нужно ${cost}, осталось ${ap}. Завершите ход кнопкой «Закончить ход».`);
+      A.beep(180, .1, 'square', .05);
       return;
     }
-    if (c.open) { chord(i); return; }
-    if (c.flag) { setStatus('Снимите флаг (ПКМ или кнопкой «Флаг»), чтобы открыть клетку.'); return; }
+    coop.pending = true;
+    coop.pendingFromSeq = Number(coop.room && coop.room.seq) || 0;
+    updateCoopUI();
+    Cloud.sendCoopAction(code, clean).then(updated => {
+      if (!coop || coop.code !== code) return;
+      if (coop.appliedSeq > coop.pendingFromSeq) coop.pending = false;
+      updateCoopUI();
+    }).catch(err => {
+      if (!coop || coop.code !== code) return;
+      coop.pending = false;
+      setStatus(err && err.message ? err.message : 'Не удалось отправить ход.');
+      updateCoopUI();
+    });
+  }
+
+  function applyAction(action) {
+    if (!action) return;
+    switch (action.kind) {
+      case 'open': doOpen(Number(action.i)); break;
+      case 'flag': doFlag(Number(action.i), action.on); break;
+      case 'chord': doChord(Number(action.i)); break;
+      case 'scan': doScan(Number(action.i)); break;
+      case 'safe': doSafe(Number(action.i)); break;
+      case 'buy': doBuy(String(action.item || '')); break;
+      case 'nextRound': doNextRound(); break;
+      default: break;
+    }
+  }
+
+  function doOpen(i) {
+    const c = cells[i];
+    if (!c || ended || paused || c.open || c.flag) return;
     if (!started) { generate(i); started = true; startTimer(); }
     if (c.mine) {
       const haveShield = (mode === 'run' ? runShields : shields) > 0;
@@ -658,21 +776,25 @@
     history.push({ k: 'open', i, opened: reveal(i) });
     bumpCombo(); checkWin();
   }
-  function onRight(i) {
-    if (ended || paused || cells[i].open) return;
-    clearHint();
+  function doFlag(i, on) {
+    if (ended || paused) return;
     const c = cells[i];
-    c.flag = !c.flag;
+    if (!c || c.open) return;
+    const next = on === undefined ? !c.flag : !!on;
+    if (next === c.flag) return;
+    clearHint();
+    c.flag = next;
     flagCount += c.flag ? 1 : -1;
     markStateChanged();
     history.push({ k: 'flag', i, on: c.flag });
     renderCell(i);
     A.beep(c.flag ? 520 : 360, .05, 'square', .05);
+    if (flagMode) setStatus(c.flag ? '⚑ Флаг поставлен.' : 'Флаг снят.');
     updateHud();
   }
-  function chord(i) {
+  function doChord(i) {
     const c = cells[i];
-    if (!c.open || !c.adj) return;
+    if (!c || !c.open || !c.adj || ended || paused) return;
     const ns = neighbors(i);
     const flagged = ns.filter(n => cells[n].flag).length;
     if (flagged !== c.adj) { setStatus(`Флагов рядом: ${flagged} из ${c.adj}.`); return; }
@@ -696,6 +818,41 @@
     }
     history.push({ k: 'chord', i, opened: reveal(targets) });
     bumpCombo(); checkWin();
+  }
+
+  function onLeft(i) {
+    if (ended || paused) return;
+    if ($('shopOverlay').classList.contains('show') || $('resultOverlay').classList.contains('show') || $('statsOverlay').classList.contains('show')) return;
+    if (!cells[i]) return;
+    if (!coopCanAct()) { setStatus(coopTurnBlockedText()); return; }
+    clearHint();
+    setCursor(i);
+    if (coarsePointer) {
+      if (hintMode) explainCell(i);
+      if (trainMode) renderTrainingHints();
+    }
+    if (scanArmed) { scan(i, { fromArmed: true }); return; }
+    const c = cells[i];
+    if (flagMode && !c.open) { onRight(i); return; }
+    if (c.open) { chord(i); return; }
+    if (c.flag) { setStatus('Снимите флаг (ПКМ или кнопкой «Флаг»), чтобы открыть клетку.'); return; }
+    submitAction({ kind: 'open', i });
+  }
+  function onRight(i) {
+    if (ended || paused || !cells[i] || cells[i].open) return;
+    if (!coopCanAct()) { setStatus(coopTurnBlockedText()); return; }
+    clearHint();
+    submitAction({ kind: 'flag', i, on: !cells[i].flag });
+  }
+  function chord(i) {
+    const c = cells[i];
+    if (!c || !c.open || !c.adj) return;
+    const ns = neighbors(i);
+    const flagged = ns.filter(n => cells[n].flag).length;
+    if (flagged !== c.adj) { setStatus(`Флагов рядом: ${flagged} из ${c.adj}.`); return; }
+    const targets = ns.filter(n => !cells[n].open && !cells[n].flag);
+    if (!targets.length) return;
+    submitAction({ kind: 'chord', i });
   }
   function reveal(start) {
     const queue = Array.isArray(start) ? start.slice() : [start];
@@ -731,6 +888,15 @@
     return openedList;
   }
   function bumpCombo() {
+    if (coop) {
+      // Turn-based co-op: combo is disabled so every client computes the same score.
+      combo = 1;
+      maxCombo = Math.max(maxCombo, 1);
+      if (mode === 'run') runStats.maxCombo = Math.max(runStats.maxCombo, 1);
+      addPoints(10);
+      updateHud();
+      return;
+    }
     const now = paused ? (pauseStartedAt || Date.now()) : Date.now();
     combo = (now - lastOpenAt <= COMBO_MS) ? Math.min(combo + 1, 8) : 1;
     lastOpenAt = now;
@@ -808,12 +974,19 @@
   function scan(i) {
     if (ended || paused) { setScanArmed(false); return; }
     if (!started) { setStatus('Сначала откройте любую клетку.'); setScanArmed(false); return; }
+    if (!coopCanAct()) { setStatus(coopTurnBlockedText()); setScanArmed(false); return; }
     if (scanners <= 0) { setStatus('Заряды сканера закончились.'); A.beep(180, .12, 'square', .05); setScanArmed(false); return; }
     if (i < 0 || !cells[i]) { setStatus('Наведите курсор на клетку.'); return; }
     const c = cells[i];
     if (c.open) { setStatus('Эта клетка уже открыта.'); return; }
     if (c.scan) { setStatus('Эта клетка уже просканирована.'); return; }
     clearHint();
+    submitAction({ kind: 'scan', i });
+  }
+  function doScan(i) {
+    if (ended || paused || !cells[i]) return;
+    const c = cells[i];
+    if (c.open || c.scan || scanners <= 0) return;
     c.scan = c.mine ? 'mine' : 'safe';
     markStateChanged();
     history.push({ k: 'scan', i, res: c.scan });
@@ -829,6 +1002,7 @@
   function useSafeOpen() {
     if (ended || paused || mode !== 'run') return;
     if (!started) { setStatus('Сначала откройте любую клетку.'); return; }
+    if (!coopCanAct()) { setStatus(coopTurnBlockedText()); return; }
     if (safeOpens <= 0) { setStatus('Нет зарядов безопасного открытия. Купите в магазине.'); A.beep(180, .12, 'square', .05); return; }
     const candidates = [];
     for (let i = 0; i < cells.length; i++) {
@@ -838,6 +1012,12 @@
     if (!candidates.length) { setStatus('Нет безопасных закрытых клеток.'); return; }
     clearHint();
     const i = C.choice(candidates);
+    submitAction({ kind: 'safe', i });
+  }
+  function doSafe(i) {
+    if (ended || paused || mode !== 'run' || !started || safeOpens <= 0) return;
+    const c = cells[i];
+    if (!c || c.open || c.mine || c.flag) return;
     history.push({ k: 'safe', i, opened: reveal(i) });
     safeOpens--; runSafe = safeOpens; runStats.safeOpensUsed++;
     popup(i, '✨');
@@ -876,6 +1056,7 @@
       dateKey: rec.dateKey || '', seed: mode === 'run' ? runBaseSeed : seed, round: rec.round
     };
     saveChallengeProgress(lastResult);
+    if (Cloud && Cloud.onGameFinished) Cloud.onGameFinished();
   }
 
   function saveTrainerFromReview() {
@@ -909,9 +1090,17 @@
       runExtraLife = 0;
       persistInventoryFromRound();
       setComboFill(0);
-      updateHud();
       A.beep(220, .10, 'sawtooth', .06);
       setTimeout(() => A.beep(440, .10, 'triangle', .05), 90);
+      if (coop) {
+        // Both clients replay the same action: reset immediately so the next turn sees a fresh board.
+        initRound();
+        setCoopLastMove(null);
+        setStatus(`❤️ Второй шанс сработал! Раунд ${runRound + 1} перезапускается (без потери забега).`, 'win');
+        updateCoopUI();
+        return;
+      }
+      updateHud();
       setStatus(`❤️ Второй шанс сработал! Раунд ${runRound + 1} перезапускается (без потери забега).`, 'win');
       setTimeout(() => { if (mode === 'run') initRound(); }, 900);
       return;
@@ -924,10 +1113,11 @@
     A.beep(140, .18, 'sawtooth', .08);
     setTimeout(() => A.beep(90, .3, 'sawtooth', .06), 160);
     recordFinish(false);
+    if (coop) coopFinish('lost');
     if (mode === 'run') {
       persistInventoryFromRound();
       if (runScore > S.getRunBest()) S.setRunBest(runScore);
-      S.clearRun();
+      if (!coop) S.clearRun();
       updateHud();
       setStatus(`💥 Мина. Забег окончен на раунде ${runRound + 1}/10. Счёт забега: ${runScore}.`, 'lose');
       showRunResult(false);
@@ -935,13 +1125,14 @@
       if (score > S.getBest('classic', diffKey)) S.setBest('classic', diffKey, score);
       if (isDaily) updateDailyBadge();
       updateHud();
-      setStatus('💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».', 'lose');
-      if (activeChallenge || urlRes) {
+      setStatus(coop ? `💥 Мина. Команда подорвалась. Итог: ${score} очков.` : '💥 Вы подорвались. Итог: ' + score + ' очков. Нажмите R или «Новая игра».', 'lose');
+      if (activeChallenge || urlRes || coop) {
         $('resultTitle').textContent = '💥 Подрыв';
-        $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}`;
+        $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}${coop ? ' · Кооператив' : ''}`;
         $('resultBig').textContent = `${score} очков`;
         $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. ${challengeSummaryText()}`;
-        $('resultRestart').textContent = 'Новая партия';
+        $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новая партия';
+        syncResultCoopButtons();
         $('resultOverlay').classList.add('show');
       }
     }
@@ -972,7 +1163,7 @@
     ended = true;
     conflictVersion = -1;
     clearInterval(timerId);
-    const timeBonus = Math.max(0, 300 - elapsed * 3);
+    const timeBonus = coop ? 0 : Math.max(0, 300 - elapsed * 3);
     const scanBonus = scanners * 75;
     addPoints(timeBonus + scanBonus);
     let flagsMarked = false;
@@ -982,7 +1173,9 @@
     combo = 0;
     persistInventoryFromRound();
     // Intermediate run rounds are not separate games in statistics.
-    if (mode !== 'run' || runRound >= RUN_ROUNDS.length - 1) recordFinish(true);
+    const runFinished = mode === 'run' && runRound >= RUN_ROUNDS.length - 1;
+    if (mode !== 'run' || runFinished) recordFinish(true);
+    if (coop && (mode !== 'run' || runFinished)) coopFinish('won');
 
     if (mode === 'run') {
       runStats.roundsWon++;
@@ -990,7 +1183,7 @@
       updateHud();
       A.beepWin();
       if (runRound >= RUN_ROUNDS.length - 1) {
-        S.clearRun();
+        if (!coop) S.clearRun();
         setStatus(`🏆 Забег пройден! Все 10 раундов. Итог: ${runScore} очков.`, 'win');
         showRunResult(true);
       } else {
@@ -1004,15 +1197,42 @@
       updateHud();
       setStatus(`🏆 Поле чистое! ${C.fmtTime(elapsed)} · сокровища ${treasuresFound}/${treasuresTotal} · бонус +${timeBonus + scanBonus}. Итог: ${score} очков.${challengeSummaryText()}`, 'win');
       A.beepWin();
-      if (activeChallenge || urlRes) {
+      if (activeChallenge || urlRes || coop) {
         $('resultTitle').textContent = '🏆 Победа';
-        $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}`;
+        $('resultSubtitle').textContent = isDaily ? `Ежедневное испытание ${dailyDate}` : `Классика · ${DIFFS[diffKey].name}${coop ? ' · Кооператив' : ''}`;
         $('resultBig').textContent = `${score} очков`;
         $('resultDetail').textContent = `Время: ${C.fmtTime(elapsed)}. Сокровища: ${treasuresFound}/${treasuresTotal}.${challengeSummaryText()}`;
-        $('resultRestart').textContent = 'Новая партия';
+        $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новая партия';
+        syncResultCoopButtons();
         $('resultOverlay').classList.add('show');
       }
     }
+  }
+
+  function syncResultCoopButtons() {
+    const hide = !!coop;
+    const replayBtn = $('resultReplay');
+    const challengeBtn = $('resultChallenge');
+    if (replayBtn) replayBtn.style.display = hide ? 'none' : '';
+    if (challengeBtn) challengeBtn.style.display = hide ? 'none' : '';
+  }
+
+  function coopIsHost() {
+    return !!(coop && coop.room && coop.room.hostUid === coop.uid);
+  }
+
+  function coopResultActionLabel() {
+    return coopIsHost() ? '🔄 Новая игра' : 'Закрыть';
+  }
+
+  function coopFinish(result) {
+    if (!coop || !coop.room) return;
+    if (coop.finishedSent === result) return;
+    coop.finishedSent = result;
+    if (Cloud && Cloud.finishCoopRoom) {
+      coop.finishPromise = Cloud.finishCoopRoom(coop.code, result).catch(() => {});
+    }
+    updateCoopUI();
   }
 
   function renderCell(i) {
@@ -1028,6 +1248,7 @@
     if (cursor === i) cls.push('cursor');
     if (c.adj && c.open && !c.mine) cls.push('n' + c.adj);
     if (conflictSet.has(i)) cls.push('conflict');
+    if (lastMoveSet.has(i)) cls.push('last-move');
     if (hintTarget && hintTarget.index === i) cls.push(hintTarget.kind === 'safe' ? 'hint-safe' : 'hint-mine');
     if (explainSourceIdx === i || (hintTarget && hintTarget.sourceIdx === i)) cls.push('reason-src');
     const clsStr = cls.join(' ');
@@ -1063,17 +1284,19 @@
     setText('bestVal', best);
     setText('seedVal', seed ? (mode === 'run' ? `${runBaseSeed} · r${runRound + 1}` : seed) : '—');
     if (mode === 'run') setText('roundVal', `${runRound + 1}/10`);
-    const safeDisabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused);
+    const canActNow = coopCanAct();
+    const safeDisabled = (mode !== 'run' || safeShow <= 0 || !started || ended || paused || !canActNow);
     if ($('safeBtn').disabled !== safeDisabled) $('safeBtn').disabled = safeDisabled;
-    const scanDisabled = (scannersShow <= 0 || ended || paused);
+    const scanDisabled = (scannersShow <= 0 || ended || paused || !canActNow);
     if ($('scanBtn').disabled !== scanDisabled) $('scanBtn').disabled = scanDisabled;
     const hintDisabled = (!started || ended || paused);
     if ($('hintBtn').disabled !== hintDisabled) $('hintBtn').disabled = hintDisabled;
-    const pauseDisplay = mode === 'run' ? '' : 'none';
+    const pauseDisplay = (mode === 'run' && !coop) ? '' : 'none';
     if ($('pauseBtn').style.display !== pauseDisplay) $('pauseBtn').style.display = pauseDisplay;
     if (trainMode) renderTrainingHints();
     renderConflicts();
     if (mode === 'run' && started && !ended) scheduleRunSnapshot();
+    updateCoopUI();
   }
 
   function setStatus(text, kind) {
@@ -1086,13 +1309,14 @@
   // ---------- Run resume ----------
   let runSnapshotTimer = null;
   function scheduleRunSnapshot() {
-    if (runSnapshotTimer) return;
+    if (coop || runSnapshotTimer) return;
     runSnapshotTimer = setTimeout(() => {
       runSnapshotTimer = null;
       if (mode === 'run' && started && !ended) saveRunSnapshot('playing');
     }, 350);
   }
   function saveRunSnapshot(phase) {
+    if (coop) return;
     if (runSnapshotTimer) { clearTimeout(runSnapshotTimer); runSnapshotTimer = null; }
     S.saveRun({
       version: 1, phase: phase || 'playing', runRound, runBank, runScore,
@@ -1109,6 +1333,7 @@
     });
   }
   function restoreRun() {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы продолжить одиночный забег.'); return; }
     const s = S.loadRun();
     if (!s || s.version !== 1) { setStatus('Нет сохранённого забега.'); syncModeUI(); return; }
     mode = 'run'; isDaily = false; runActive = true;
@@ -1279,6 +1504,7 @@
   }
 
   function startWithSeed(s) {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы играть по своему сиду.'); return; }
     const v = String(s || '').trim();
     if (!v) { setStatus('Введите сид или оставьте пустым для случайного.'); return; }
     setSeed(v);
@@ -1288,6 +1514,7 @@
     setStatus('Поле по сиду «' + v + '» готово. Удачи!', 'win');
   }
   function replayRecord(rec) {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы повторить партию.'); return; }
     if (!rec || !rec.seed) return;
     $('statsOverlay').classList.remove('show');
     $('reviewOverlay').classList.remove('show');
@@ -1299,6 +1526,7 @@
     setStatus('Повтор партии по сиду «' + rec.seed + '».', 'win');
   }
   function replayCurrentSeed() {
+    if (coop) { setStatus('Вы в кооперативной комнате. Выйдите из неё, чтобы начать реванш.'); return; }
     $('reviewOverlay').classList.remove('show');
     if (isDaily) startClassic(diffKey, true, true);
     else if (mode === 'run') { setSeed(runBaseSeed); startRun(true, true); }
@@ -1306,6 +1534,7 @@
     setStatus('Реванш на том же сиде. Теперь вы знаете, где ошибка.', 'win');
   }
   function setPaused(v) {
+    if (coop) { setStatus('Пауза недоступна в кооперативе.'); return; }
     if (mode !== 'run' || !started || ended) return;
     const next = !!v;
     if (paused === next) return;
@@ -1340,38 +1569,71 @@
     $('shopShieldHave').textContent = String(runShields);
     $('shopSafeHave').textContent = String(runSafe);
     $('shopLifeHave').textContent = String(runExtraLife);
-    $('buyScan').disabled = runBank < SHOP.scan.price;
-    $('buyShield').disabled = runBank < SHOP.shield.price || runShields >= SHOP.shield.max;
-    $('buySafe').disabled = runBank < SHOP.safe.price;
-    $('buyLife').disabled = runLifeBoughtThisShop || runExtraLife >= SHOP.life.max || runBank < SHOP.life.price;
+    // Co-op shop phase: buying costs no AP and is open to both players;
+    // only starting the next round belongs to the current turn owner.
+    const buyLocked = !!coop && (coop.pending || !coopCanBuy());
+    const nextLocked = !!coop && !coopCanAct();
+    $('buyScan').disabled = buyLocked || runBank < SHOP.scan.price;
+    $('buyShield').disabled = buyLocked || runBank < SHOP.shield.price || runShields >= SHOP.shield.max;
+    $('buySafe').disabled = buyLocked || runBank < SHOP.safe.price;
+    $('buyLife').disabled = buyLocked || runLifeBoughtThisShop || runExtraLife >= SHOP.life.max || runBank < SHOP.life.price;
     $('buyScan').textContent = runBank < SHOP.scan.price ? 'Не хватает очков' : 'Купить';
     $('buyShield').textContent = runShields >= SHOP.shield.max ? 'Максимум (2)' : (runBank < SHOP.shield.price ? 'Не хватает очков' : 'Купить');
     $('buySafe').textContent = runBank < SHOP.safe.price ? 'Не хватает очков' : 'Купить';
     $('buyLife').textContent = (runLifeBoughtThisShop || runExtraLife >= SHOP.life.max)
       ? 'Уже куплен (1/раунд)' : (runBank < SHOP.life.price ? 'Не хватает очков' : 'Купить (700)');
     $('nextRoundBtn').textContent = `Начать раунд ${runRound + 2}`;
+    $('nextRoundBtn').disabled = nextLocked;
     $('shopTitle').textContent = `Магазин после раунда ${runRound + 1}`;
-    $('shopSubtitle').textContent = runRound >= RUN_ROUNDS.length - 2
+    let sub = runRound >= RUN_ROUNDS.length - 2
       ? 'Последний рывок! Второй шанс стоит как 2 щита и доступен только 1 раз за раунд.'
       : 'Раунд пройден. Потратьте банк на бонусы перед следующим раундом. Второй шанс — 1 раз за раунд.';
+    if (coop) {
+      const ap = coopApLeft();
+      sub += coopCanAct()
+        ? ` Ваш ход (⚡ ${ap}/${C.COOP_AP.perTurn}): можно начинать следующий раунд. Покупки очков действия не тратят.`
+        : ` Сейчас ход: ${coopPlayerName(coop.room && coop.room.turnUid)} (⚡ ${ap}/${C.COOP_AP.perTurn}) — он начнёт следующий раунд. Покупки доступны обоим и не тратят очки действия.`;
+    }
+    $('shopSubtitle').textContent = sub;
+  }
+  function buyError(kind) {
+    if (kind === 'scan') {
+      if (runBank < SHOP.scan.price) return 'Недостаточно очков для сканера.';
+    } else if (kind === 'shield') {
+      if (runShields >= SHOP.shield.max) return 'Максимум щитов: 2.';
+      if (runBank < SHOP.shield.price) return 'Недостаточно очков для щита.';
+    } else if (kind === 'safe') {
+      if (runBank < SHOP.safe.price) return 'Недостаточно очков для безопасного открытия.';
+    } else if (kind === 'life') {
+      if (runLifeBoughtThisShop) return 'Второй шанс в этом раунде уже куплен (лимит 1).';
+      if (runExtraLife >= SHOP.life.max) return 'Второй шанс уже есть.';
+      if (runBank < SHOP.life.price) return 'Недостаточно очков для второго шанса.';
+    } else {
+      return 'Неизвестный товар.';
+    }
+    return '';
   }
   function buyItem(kind) {
-    if (mode !== 'run') return;
+    if (mode !== 'run' || !$('shopOverlay').classList.contains('show')) return;
+    if (coop && !coopCanBuy()) {
+      setStatus(coop.pending ? 'Дождитесь завершения предыдущего действия.' : coopTurnBlockedText());
+      refreshShop();
+      return;
+    }
+    const err = buyError(kind);
+    if (err) { setStatus(err); refreshShop(); return; }
+    submitAction({ kind: 'buy', item: kind });
+  }
+  function doBuy(kind) {
+    if (mode !== 'run' || buyError(kind)) return;
     let bought = '';
     if (kind === 'scan') {
-      if (runBank < SHOP.scan.price) { setStatus('Недостаточно очков для сканера.'); refreshShop(); return; }
       runBank -= SHOP.scan.price; runScanners++; scanners = runScanners; bought = 'Сканер куплен.';
     } else if (kind === 'shield') {
-      if (runShields >= SHOP.shield.max) { setStatus('Максимум щитов: 2.'); refreshShop(); return; }
-      if (runBank < SHOP.shield.price) { setStatus('Недостаточно очков для щита.'); refreshShop(); return; }
       runBank -= SHOP.shield.price; runShields++; shields = runShields; bought = `Щит куплен. Щитов теперь: ${runShields}.`;
     } else if (kind === 'safe') {
-      if (runBank < SHOP.safe.price) { setStatus('Недостаточно очков для безопасного открытия.'); refreshShop(); return; }
       runBank -= SHOP.safe.price; runSafe++; safeOpens = runSafe; bought = 'Безопасное открытие куплено.';
     } else if (kind === 'life') {
-      if (runLifeBoughtThisShop) { setStatus('Второй шанс в этом раунде уже куплен (лимит 1).'); refreshShop(); return; }
-      if (runExtraLife >= SHOP.life.max) { setStatus('Второй шанс уже есть.'); refreshShop(); return; }
-      if (runBank < SHOP.life.price) { setStatus('Недостаточно очков для второго шанса.'); refreshShop(); return; }
       runBank -= SHOP.life.price; runExtraLife = 1; runLifeBoughtThisShop = true;
       bought = 'Второй шанс куплен! При ошибке без щита раунд перезапустится (1 раз).';
     }
@@ -1384,24 +1646,33 @@
     A.beep(760, .06, 'sine', .05);
   }
   function nextRoundFromShop() {
+    if (mode !== 'run') return;
+    if (coop && !coopCanAct()) { setStatus(coopTurnBlockedText()); refreshShop(); return; }
+    if (coop) { submitAction({ kind: 'nextRound' }); return; }
+    doNextRound();
+  }
+  function doNextRound() {
+    if (mode !== 'run') return;
     $('shopOverlay').classList.remove('show');
     runRound++;
     if (runRound >= RUN_ROUNDS.length) { showRunResult(true); return; }
     setSeed(`${runBaseSeed}-r${runRound + 1}`);
     initRound();
     saveRunSnapshot();
+    updateCoopUI();
   }
   function showRunResult(won) {
     const best = S.getRunBest();
     $('resultTitle').textContent = won ? '🏆 Забег пройден!' : '💥 Забег окончен';
-    $('resultSubtitle').textContent = won
+    $('resultSubtitle').textContent = (won
       ? 'Вы прошли все 10 раундов. Отличная серия!'
-      : `Мина без щита остановила забег на раунде ${runRound + 1} из 10.`;
+      : `Мина без щита остановила забег на раунде ${runRound + 1} из 10.`) + (coop ? ' Кооператив.' : '');
     $('resultBig').textContent = `Счёт забега: ${runScore} очков`;
     const bestLine = runScore >= best ? 'Это новый рекорд забега!' : `Рекорд забега: ${best}.`;
     const stats = `Раундов пройдено: ${runStats.roundsWon}/10 · Макс. комбо: ×${runStats.maxCombo} · Сокровищ: ${runStats.treasures} · Сканеров использовано: ${runStats.scansUsed} · Безопасных открытий: ${runStats.safeOpensUsed} · Обезврежено мин щитом: ${runStats.minesDefused} · Время в забеге: ${C.fmtTime(runStats.time)}`;
     $('resultDetail').textContent = `${bestLine} Банк: ${runBank}. ${stats}${challengeSummaryText()}`;
-    $('resultRestart').textContent = 'Новый забег';
+    $('resultRestart').textContent = coop ? coopResultActionLabel() : 'Новый забег';
+    syncResultCoopButtons();
     $('resultOverlay').classList.add('show');
   }
 
@@ -1786,9 +2057,816 @@
     $('challengeOverlay').classList.add('show');
   }
 
+  // ---------- Cloud account / sync / leaderboard UI ----------
+  let leaderboardBoard = 'classic-easy';
+  let leaderboardToken = 0;
+
+  function makeEl(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function leaderboardTabs() {
+    return [
+      ['classic-easy', 'Лёгкий'],
+      ['classic-mid', 'Средний'],
+      ['classic-hard', 'Сложный'],
+      ['run', 'Забег'],
+      ['daily-' + C.dateKey(), 'Сегодня']
+    ];
+  }
+
+  function renderLeaderboardTabs() {
+    const wrap = $('leaderboardTabs');
+    if (!wrap) return;
+    wrap.textContent = '';
+    const tabs = leaderboardTabs();
+    if (!tabs.some(t => t[0] === leaderboardBoard)) leaderboardBoard = tabs[0][0];
+    tabs.forEach(([key, label]) => {
+      const btn = makeEl('button', key === leaderboardBoard ? 'on' : '', label);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        if (leaderboardBoard === key) return;
+        leaderboardBoard = key;
+        renderLeaderboardTabs();
+        loadLeaderboard();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function renderLeaderboardRows(rows) {
+    const body = $('leaderboardBody');
+    body.textContent = '';
+    const st = Cloud ? Cloud.getState() : null;
+    const myUid = st && st.user ? st.user.uid : '';
+    if (!rows.length) {
+      const empty = makeEl('p', null, 'Пока в этом рейтинге никого нет. Победите и войдите через «☁️ Облако», чтобы попасть в список.');
+      body.appendChild(empty);
+      return;
+    }
+    const table = makeEl('table', 'stats-table leaderboard-table');
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    ['№', 'Игрок', 'Очки', 'Время'].forEach(label => {
+      const th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    rows.forEach((row, index) => {
+      const tr = document.createElement('tr');
+      if (row.uid === myUid) tr.className = 'me';
+      const rank = makeEl('td', null, String(index + 1));
+      const name = makeEl('td', 'name', row.name + (row.uid === myUid ? ' (вы)' : ''));
+      const score = makeEl('td', null, String(row.score));
+      const time = makeEl('td', null, row.time > 0 ? C.fmtTime(row.time) : '—');
+      tr.appendChild(rank); tr.appendChild(name); tr.appendChild(score); tr.appendChild(time);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    body.appendChild(table);
+  }
+
+  async function loadLeaderboard() {
+    const body = $('leaderboardBody');
+    if (!body) return;
+    const token = ++leaderboardToken;
+    body.textContent = '';
+    body.appendChild(makeEl('p', null, 'Загрузка рейтинга…'));
+    if (!Cloud) {
+      body.textContent = '';
+      body.appendChild(makeEl('p', 'cloud-status err', 'Облачный модуль не загружен.'));
+      return;
+    }
+    try {
+      const rows = await Cloud.fetchLeaderboard(leaderboardBoard);
+      if (token !== leaderboardToken) return;
+      renderLeaderboardRows(rows);
+    } catch (err) {
+      if (token !== leaderboardToken) return;
+      body.textContent = '';
+      body.appendChild(makeEl('p', 'cloud-status err', err && err.message ? err.message : String(err)));
+    }
+  }
+
+  function openLeaderboard() {
+    $('leaderboardOverlay').classList.add('show');
+    if (leaderboardBoard.indexOf('daily-') === 0) leaderboardBoard = 'daily-' + C.dateKey();
+    renderLeaderboardTabs();
+    loadLeaderboard();
+  }
+
+  function renderCloud(errorText) {
+    const body = $('cloudBody');
+    if (!body || !Cloud) return;
+    const st = Cloud.getState();
+    body.textContent = '';
+
+    if (!st.configured) {
+      body.appendChild(makeEl('p', 'cloud-status err', 'Firebase не настроен: нет js/firebase-config.js.'));
+      return;
+    }
+    if (st.fileProtocol) {
+      body.appendChild(makeEl('p', 'cloud-status', 'Локальный запуск (file://): игра и рекорды работают как раньше, а вход, синхронизация и рейтинг доступны на опубликованном сайте по http(s).'));
+    }
+    if (errorText && errorText !== st.message) {
+      body.appendChild(makeEl('p', 'cloud-status err', errorText));
+    }
+
+    if (st.status === 'unavailable') {
+      if (!st.fileProtocol && st.message && st.message !== errorText) body.appendChild(makeEl('p', 'cloud-status err', st.message));
+      if (!st.fileProtocol) {
+        const retryBtn = makeEl('button', null, 'Повторить подключение');
+        retryBtn.addEventListener('click', async () => {
+          retryBtn.disabled = true;
+          retryBtn.textContent = 'Подключение…';
+          await Cloud.retry();
+          renderCloud();
+        });
+        body.appendChild(retryBtn);
+      }
+      return;
+    }
+
+    if (!st.available) {
+      body.appendChild(makeEl('p', null, 'Загрузка Firebase…'));
+      return;
+    }
+
+    if (!st.user) {
+      body.appendChild(makeEl('p', null, 'Войдите через Google, чтобы синхронизировать рекорды, статистику, достижения, ежедневные результаты, историю партий, тренажёр и вызовы между устройствами. Рейтинг можно смотреть и без входа.'));
+      if (st.message) body.appendChild(makeEl('p', 'cloud-status err', st.message));
+      const signInBtn = makeEl('button', 'primary', 'Войти через Google');
+      signInBtn.addEventListener('click', async () => {
+        signInBtn.disabled = true;
+        signInBtn.textContent = 'Вход…';
+        try {
+          await Cloud.signInGoogle();
+          renderCloud();
+        } catch (err) {
+          renderCloud(err && err.message ? err.message : String(err));
+        }
+      });
+      body.appendChild(signInBtn);
+      return;
+    }
+
+    const who = st.user.email || st.user.name || 'Google-аккаунт';
+    body.appendChild(makeEl('p', 'cloud-status ok', 'Вы вошли: ' + who));
+    if (st.syncing) {
+      body.appendChild(makeEl('p', 'cloud-status', 'Синхронизация…'));
+    } else if (st.status === 'error') {
+      body.appendChild(makeEl('p', 'cloud-status err', st.message || 'Ошибка синхронизации.'));
+    } else if (st.status === 'synced') {
+      const at = st.lastSyncAt ? new Date(st.lastSyncAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
+      body.appendChild(makeEl('p', 'cloud-status ok', 'Прогресс синхронизирован' + (at ? ' в ' + at : '') + '.'));
+    } else {
+      body.appendChild(makeEl('p', 'cloud-status', 'Ожидание синхронизации…'));
+    }
+
+    const nickRow = makeEl('div', 'cloud-row');
+    const nickLabel = makeEl('label', null, 'Имя в рейтинге:');
+    nickLabel.htmlFor = 'cloudNickname';
+    const nickInput = document.createElement('input');
+    nickInput.type = 'text';
+    nickInput.id = 'cloudNickname';
+    nickInput.maxLength = 24;
+    nickInput.placeholder = 'Игрок';
+    nickInput.value = st.nickname;
+    const saveNick = makeEl('button', null, 'Сохранить имя');
+    saveNick.addEventListener('click', async () => {
+      saveNick.disabled = true;
+      saveNick.textContent = 'Сохранение…';
+      try {
+        await Cloud.setNickname(nickInput.value);
+        renderCloud();
+      } catch (err) {
+        renderCloud(err && err.message ? err.message : String(err));
+      }
+    });
+    nickInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); saveNick.click(); }
+    });
+    nickRow.appendChild(nickLabel);
+    nickRow.appendChild(nickInput);
+    nickRow.appendChild(saveNick);
+    body.appendChild(nickRow);
+
+    body.appendChild(makeEl('p', null, 'Синхронизируются рекорды, статистика, достижения, ежедневные результаты, история последних партий, тренажёр и вызовы. Текущая незавершённая партия и настройки звука/вида остаются на устройстве.'));
+
+    const actions = makeEl('div', 'cloud-actions');
+    const syncBtn = makeEl('button', 'primary', 'Синхронизировать сейчас');
+    syncBtn.disabled = !!st.syncing;
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.disabled = true;
+      syncBtn.textContent = 'Синхронизация…';
+      try {
+        await Cloud.syncNow();
+        renderCloud();
+      } catch (err) {
+        renderCloud(err && err.message ? err.message : String(err));
+      }
+    });
+    const outBtn = makeEl('button', null, 'Выйти');
+    outBtn.addEventListener('click', async () => {
+      outBtn.disabled = true;
+      try {
+        await Cloud.signOut();
+        renderCloud();
+      } catch (err) {
+        renderCloud(err && err.message ? err.message : String(err));
+      }
+    });
+    actions.appendChild(syncBtn);
+    actions.appendChild(outBtn);
+    body.appendChild(actions);
+  }
+
+  function openCloud() {
+    $('cloudOverlay').classList.add('show');
+    renderCloud();
+  }
+
+  function updateCloudButton() {
+    const btn = $('cloudBtn');
+    if (!btn || !Cloud) return;
+    const st = Cloud.getState();
+    if (st.user) {
+      btn.textContent = st.syncing ? '☁️ Синхр…' : '☁️ Облако ✓';
+      btn.title = st.status === 'error' ? 'Облако: ошибка синхронизации' : 'Облако: вход выполнен';
+    } else {
+      btn.textContent = '☁️ Облако';
+      btn.title = 'Аккаунт и синхронизация прогресса';
+    }
+  }
+
+  // ---------- Co-op rooms UI / sync ----------
+  function coopModeSelect(value) {
+    const sel = document.createElement('select');
+    sel.title = 'Режим комнаты';
+    [
+      ['classic-easy', 'Классика · Лёгкий 9×9'],
+      ['classic-mid', 'Классика · Средний 16×16'],
+      ['classic-hard', 'Классика · Сложный 30×16'],
+      ['run', 'Забег · 10 раундов']
+    ].forEach(([v, label]) => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      sel.appendChild(o);
+    });
+    const known = Array.prototype.some.call(sel.options, o => o.value === value);
+    sel.value = known ? value : 'classic-easy';
+    return sel;
+  }
+  function parseCoopModeValue(value) {
+    const parts = String(value || 'classic-easy').split('-');
+    return { mode: parts[0] === 'run' ? 'run' : 'classic', diff: parts[1] || 'easy' };
+  }
+  function coopModeValueFor(room) {
+    if (!room) return 'classic-easy';
+    if (room.mode === 'run') return 'run';
+    const d = DIFFS[room.diff] ? room.diff : 'easy';
+    return 'classic-' + d;
+  }
+
+  function coopModeLabel(room) {
+    if (!room) return '';
+    if (room.mode === 'run') return 'Забег · 10 раундов';
+    const d = DIFFS[room.diff] || DIFFS.easy;
+    return `Классика · ${d.name} ${d.w}×${d.h}`;
+  }
+
+  function updateCoopUI() {
+    const banner = $('coopBanner');
+    if (!banner) return;
+    const coopBtn = $('coopBtn');
+    if (coopBtn) coopBtn.textContent = coop ? '🤝 Комната ' + coop.code : '🤝 Кооператив';
+    if (!coop) {
+      banner.style.display = 'none';
+      boardEl.classList.remove('coop-locked');
+      return;
+    }
+    const room = coop.room;
+    let line = '🤝 Комната ' + coop.code;
+    if (!room) line += ' · подключение…';
+    else {
+      line += ' · ' + coopModeLabel(room);
+      if (room.status === 'lobby') {
+        const players = room.players || {};
+        const order = Array.isArray(room.order) ? room.order : Object.keys(players);
+        const names = order.filter(uid => players[uid]).map(uid => players[uid].name || 'Игрок');
+        line += ` · ожидание старта · игроки: ${names.join(' + ') || '—'} (${names.length}/2)`;
+      }
+      else if (room.status === 'playing') {
+        const isMine = room.turnUid === coop.uid;
+        line += ` · ⚡ ${coopApLeft()}/${C.COOP_AP.perTurn} · ` + (isMine ? 'ваш ход' : 'ход: ' + coopPlayerName(room.turnUid));
+      } else if (room.status === 'won') line += ' · победа команды';
+      else if (room.status === 'lost') line += ' · поражение команды';
+    }
+    $('coopBannerText').textContent = line;
+    banner.classList.toggle('my-turn', !!room && room.status === 'playing' && room.turnUid === coop.uid);
+    banner.style.display = 'flex';
+    const passBtn = $('coopPassBtn');
+    if (passBtn) {
+      const canPass = !!room && room.status === 'playing' && room.turnUid === coop.uid &&
+        !coop.pending && !$('shopOverlay').classList.contains('show');
+      passBtn.style.display = canPass ? '' : 'none';
+      passBtn.disabled = !canPass;
+    }
+    boardEl.classList.toggle('coop-locked', !coopCanAct());
+    if ($('shopOverlay').classList.contains('show')) refreshShop();
+  }
+
+  function renderCoopRoom(body, add, prevRestartMode) {
+    const room = coop.room;
+    const codeRow = document.createElement('div');
+    codeRow.className = 'coop-row';
+    const codeEl = document.createElement('span');
+    codeEl.className = 'coop-code';
+    codeEl.textContent = coop.code;
+    const copyBtn = document.createElement('button');
+    copyBtn.textContent = '🔗 Копировать ссылку-приглашение';
+    copyBtn.addEventListener('click', () => {
+      copyToClipboard(location.origin + location.pathname + '?coop=' + coop.code, 'Ссылка-приглашение скопирована.');
+    });
+    codeRow.appendChild(codeEl);
+    codeRow.appendChild(copyBtn);
+    body.appendChild(codeRow);
+    add('p', null, coopModeLabel(room) + (room.mode === 'run' ? ` · раунд ${runRound + 1}/10` : ''));
+
+    const players = room.players || {};
+    const order = Array.isArray(room.order) ? room.order : Object.keys(players);
+    const list = document.createElement('div');
+    list.className = 'coop-player-list';
+    const roomAp = coopApLeft();
+    order.forEach(uid => {
+      if (!players[uid]) return;
+      const row = document.createElement('div');
+      row.className = 'coop-player' + (room.turnUid === uid && room.status === 'playing' ? ' turn' : '');
+      const name = document.createElement('span');
+      name.textContent = (players[uid].name || 'Игрок') +
+        (uid === room.hostUid ? ' · создатель' : '') + (uid === coop.uid ? ' (вы)' : '');
+      const mark = document.createElement('span');
+      mark.className = 'me';
+      mark.textContent = room.status === 'lobby'
+        ? (uid === room.hostUid ? 'хост' : 'ждёт')
+        : (room.status === 'playing' ? (room.turnUid === uid ? `ходит · ⚡ ${roomAp}/${C.COOP_AP.perTurn}` : '') : '');
+      row.appendChild(name);
+      row.appendChild(mark);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+
+    if (room.status === 'lobby' || room.status === 'playing') {
+      add('p', 'small-note', `Очки действия: ⚡ ${C.COOP_AP.perTurn} на ход. Открыть клетку, сканер или безопасное открытие — 1; флаг — 2 (снять — 0); chord — 2. Магазин в забеге очки действия не тратит.`);
+    }
+
+    if (room.status === 'lobby') {
+      if (room.hostUid === coop.uid) {
+        const startRow = document.createElement('div');
+        startRow.className = 'coop-row';
+        const startBtn = document.createElement('button');
+        startBtn.className = 'primary';
+        startBtn.textContent = 'Начать игру';
+        startBtn.disabled = coopBusy;
+        startBtn.addEventListener('click', async () => {
+          coopBusy = true; coopError = '';
+          renderCoop();
+          try { await Cloud.startCoopRoom(coop.code); }
+          catch (err) { coopError = err && err.message ? err.message : String(err); }
+          finally { coopBusy = false; renderCoop(); }
+        });
+        startRow.appendChild(startBtn);
+        body.appendChild(startRow);
+        const count = Object.keys(players).length;
+        add('p', count >= 2 ? 'cloud-status ok' : 'small-note',
+          count >= 2
+            ? 'Второй игрок присоединился — можно начинать!'
+            : 'Ждём второго игрока (1/2). Отправьте другу код или ссылку-приглашение.');
+      } else {
+        add('p', null, 'Ожидаем, пока создатель комнаты начнёт игру.');
+      }
+    } else if (room.status === 'playing') {
+      const isTurn = room.turnUid === coop.uid;
+      const ap = coopApLeft();
+      add('p', isTurn && ap > 0 ? 'cloud-status ok' : 'cloud-status',
+        isTurn
+          ? `Ваш ход. ⚡ Очки действия: ${ap}/${C.COOP_AP.perTurn}. Открытие — 1, флаг — 2 (снятие — 0), chord — 2, сканер/безопасное — 1.`
+          : `Сейчас ход: ${coopPlayerName(room.turnUid)}. ⚡ ${ap}/${C.COOP_AP.perTurn}. Доска обновляется в реальном времени.`);
+      if (coop.pending) add('p', 'small-note', 'Ход отправляется…');
+    } else if (room.status === 'won') {
+      add('p', 'cloud-status ok', '🏆 Команда победила!');
+    } else if (room.status === 'lost') {
+      add('p', 'cloud-status err', '💥 Команда подорвалась.');
+    }
+
+    if (room.status === 'won' || room.status === 'lost') {
+      if (room.hostUid === coop.uid) {
+        add('p', null, 'Можно сразу начать новую игру в этой же комнате — второй игрок останется в комнате, приглашать его заново не нужно. Новое поле получит новый сид.');
+        const restartRow = document.createElement('div');
+        restartRow.className = 'coop-row';
+        const sel = coopModeSelect(prevRestartMode || coopModeValueFor(room));
+        sel.id = 'coopRestartMode';
+        const restartBtn = document.createElement('button');
+        restartBtn.className = 'primary';
+        restartBtn.textContent = '🔄 Новая игра';
+        restartBtn.disabled = coopBusy;
+        restartBtn.addEventListener('click', async () => {
+          const modeValue = sel.value;
+          coopBusy = true; coopError = '';
+          renderCoop();
+          try { await restartCoopGame(parseCoopModeValue(modeValue)); }
+          catch (err) { coopError = err && err.message ? err.message : String(err); }
+          finally { coopBusy = false; renderCoop(); }
+        });
+        restartRow.appendChild(sel);
+        restartRow.appendChild(restartBtn);
+        body.appendChild(restartRow);
+      } else {
+        add('p', null, 'Ожидаем, пока создатель комнаты начнёт новую игру. Выходить из комнаты и заходить заново не нужно.');
+      }
+    }
+
+    const acts = room.actions && typeof room.actions === 'object'
+      ? Object.keys(room.actions).map(k => room.actions[k]).filter(Boolean).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+      : [];
+    const log = document.createElement('div');
+    log.className = 'coop-log';
+    if (!acts.length) {
+      const line = document.createElement('div');
+      line.textContent = 'Ходов пока нет.';
+      log.appendChild(line);
+    } else {
+      acts.slice(-12).forEach(a => {
+        const line = document.createElement('div');
+        if (a.uid === coop.uid) line.className = 'mine';
+        line.textContent = `${coopPlayerName(a.uid)}: ${describeCoopAction(a)}`;
+        log.appendChild(line);
+      });
+    }
+    body.appendChild(log);
+
+    const endRow = document.createElement('div');
+    endRow.className = 'close-row';
+    const leaveBtn = document.createElement('button');
+    leaveBtn.textContent = 'Выйти из комнаты';
+    leaveBtn.disabled = coopBusy;
+    leaveBtn.addEventListener('click', () => { leaveCoop(); });
+    endRow.appendChild(leaveBtn);
+    body.appendChild(endRow);
+  }
+
+  function renderCoop() {
+    const body = $('coopBody');
+    if (!body || !Cloud) return;
+    const prevCode = $('coopCodeInput') ? $('coopCodeInput').value : '';
+    const prevMode = $('coopMode') ? $('coopMode').value : '';
+    const prevRestartMode = $('coopRestartMode') ? $('coopRestartMode').value : '';
+    body.textContent = '';
+    const add = (tag, cls, text) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text !== undefined && text !== null) el.textContent = text;
+      body.appendChild(el);
+      return el;
+    };
+    const st = Cloud.getState();
+    if (!st.configured) { add('p', 'cloud-status err', 'Firebase не настроен: нет js/firebase-config.js.'); return; }
+    if (st.fileProtocol) {
+      add('p', 'cloud-status', 'Кооператив доступен на опубликованном сайте по http(s) с входом через Google. Локальная игра работает как обычно.');
+      return;
+    }
+    if (coopError) add('p', 'cloud-status err', coopError);
+    if (!st.user) {
+      add('p', null, 'Войдите через Google, чтобы создавать комнаты и присоединяться к друзьям. Игроки ходят по очереди на общем поле и видят ходы друг друга.');
+      if (coopPendingCode) add('p', 'cloud-status', `Код приглашения: ${coopPendingCode}. Войдите, чтобы присоединиться.`);
+      if (!st.available) { add('p', null, 'Загрузка Firebase…'); return; }
+      const btn = add('button', 'primary', 'Войти через Google');
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Вход…';
+        try { await Cloud.signInGoogle(); coopError = ''; renderCoop(); }
+        catch (err) { coopError = err && err.message ? err.message : String(err); renderCoop(); }
+      });
+      return;
+    }
+    if (coop) {
+      if (coop.room) renderCoopRoom(body, add, prevRestartMode);
+      else add('p', 'cloud-status', `Подключение к комнате ${coop.code}…`);
+      return;
+    }
+    if (coopJoiningCode) {
+      add('p', 'cloud-status', `Присоединяемся к комнате ${coopJoiningCode}…`);
+      return;
+    }
+
+    add('p', null, 'Создайте комнату и отправьте другу код или ссылку. В комнате до 2 игроков; ходы по очереди, поле и счёт общие. На ход даётся 4 очка действия (⚡): открытие, сканер и безопасное открытие — 1, флаг и chord — 2, снятие флага — 0. Очки не переносятся на следующий ход; ход можно завершить кнопкой «Закончить ход». В классике мина — поражение команды; в забеге действуют щиты, магазин, сканеры и второй шанс, а покупки в магазине очков действия не тратят. В кооперативе комбо и бонус за время отключены, чтобы счёт совпадал у всех. После конца партии создатель может сразу начать новую игру в той же комнате.');
+    const rowMode = document.createElement('div');
+    rowMode.className = 'coop-row';
+    const sel = coopModeSelect(prevMode);
+    sel.id = 'coopMode';
+    const createBtn = document.createElement('button');
+    createBtn.className = 'primary';
+    createBtn.textContent = 'Создать комнату';
+    createBtn.disabled = coopBusy;
+    createBtn.addEventListener('click', () => { coopCreate(sel.value); });
+    rowMode.appendChild(sel);
+    rowMode.appendChild(createBtn);
+    body.appendChild(rowMode);
+
+    const rowJoin = document.createElement('div');
+    rowJoin.className = 'coop-row';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'coopCodeInput';
+    input.placeholder = 'КОД (5 символов)';
+    input.maxLength = 5;
+    input.autocapitalize = 'characters';
+    input.spellcheck = false;
+    input.value = prevCode || coopPendingCode || '';
+    const joinBtn = document.createElement('button');
+    joinBtn.textContent = 'Войти по коду';
+    joinBtn.disabled = coopBusy;
+    const doJoin = () => { coopJoin(input.value); };
+    joinBtn.addEventListener('click', doJoin);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); doJoin(); }
+    });
+    rowJoin.appendChild(input);
+    rowJoin.appendChild(joinBtn);
+    body.appendChild(rowJoin);
+    if (coopBusy) add('p', 'cloud-status', 'Подключение…');
+  }
+
+  async function coopCreate(modeVal) {
+    coopError = ''; coopBusy = true;
+    renderCoop();
+    try {
+      const room = await Cloud.createCoopRoom(parseCoopModeValue(modeVal));
+      coopPendingCode = '';
+      await enterCoopRoom(room.code);
+    } catch (err) {
+      coopError = err && err.message ? err.message : String(err);
+    } finally {
+      coopBusy = false;
+      renderCoop();
+    }
+  }
+
+  async function coopJoin(raw) {
+    const code = Cloud.normalizeCoopCode(raw);
+    if (!Cloud.validCoopCode(code)) {
+      coopError = 'Код комнаты — 5 латинских букв или цифр.';
+      renderCoop();
+      return;
+    }
+    coopError = ''; coopBusy = true;
+    renderCoop();
+    try {
+      await Cloud.joinCoopRoom(code);
+      coopPendingCode = '';
+      await enterCoopRoom(code);
+    } catch (err) {
+      coopError = err && err.message ? err.message : String(err);
+    } finally {
+      coopBusy = false;
+      renderCoop();
+    }
+  }
+
+  function coopInitBoard(room) {
+    isDaily = false; dailyDate = '';
+    if (room.mode === 'run') {
+      mode = 'run';
+      runActive = true;
+      resetRunState();
+      runBaseSeed = room.seed;
+      runRound = 0;
+      setSeed(`${runBaseSeed}-r1`);
+    } else {
+      mode = 'classic';
+      runActive = false;
+      diffKey = DIFFS[room.diff] ? room.diff : 'easy';
+      setSeed(room.seed);
+    }
+    closeOverlays();
+    setScanArmed(false);
+    clearHint();
+    paused = false;
+    syncModeUI();
+    initRound();
+  }
+
+  function onCoopRoomValue(room) {
+    if (!coop) return;
+    if (!room || typeof room !== 'object') {
+      if (!coop.initialized) exitCoopLocal('Комната не найдена или уже закрыта.');
+      else exitCoopLocal('Комната закрыта или удалена.');
+      return;
+    }
+    const prev = coop.room;
+    coop.room = room;
+    const myUid = coop.uid;
+    if (!room.players || !room.players[myUid]) {
+      exitCoopLocal('Вы больше не в комнате.');
+      return;
+    }
+    const prevPlayers = prev && prev.players ? prev.players : null;
+    if (prevPlayers) {
+      Object.keys(room.players).forEach(uid => {
+        if (uid === myUid || prevPlayers[uid]) return;
+        const name = room.players[uid].name || 'Игрок';
+        setStatus(`👋 ${name} присоединился к комнате.`, 'win');
+        A.beep(760, .08, 'sine', .06);
+        setTimeout(() => A.beep(980, .1, 'sine', .06), 90);
+      });
+      Object.keys(prevPlayers).forEach(uid => {
+        if (uid === myUid || room.players[uid]) return;
+        const name = prevPlayers[uid].name || 'Игрок';
+        setStatus(`👤 ${name} покинул комнату.`);
+      });
+    }
+    const gameNo = Number(room.gameNo) || 0;
+    const isNewGame = room.status === 'playing' && (!coop.initialized || coop.gameNo !== gameNo);
+    if (isNewGame) {
+      const hadGame = coop.initialized;
+      coop.initialized = true;
+      coop.gameNo = gameNo;
+      coop.appliedSeq = 0;
+      coop.finishedSent = '';
+      coop.finishPromise = null;
+      coop.pending = false;
+      coop.pendingFromSeq = 0;
+      $('coopOverlay').classList.remove('show');
+      coopInitBoard(room);
+      if (hadGame) {
+        const firstMove = room.turnUid === myUid ? 'Ваш ход.' : `Ход: ${coopPlayerName(room.turnUid)}.`;
+        setStatus(`🔄 Новая игра в комнате ${coop.code}! ${firstMove}`, 'win');
+        A.beep(660, .07, 'sine', .06);
+        setTimeout(() => A.beep(880, .09, 'sine', .06), 90);
+      }
+    }
+    if (coop.initialized) {
+      const seqNow = Number(room.seq) || 0;
+      const actions = room.actions && typeof room.actions === 'object' ? room.actions : {};
+      while (coop.appliedSeq < seqNow) {
+        const nextSeq = coop.appliedSeq + 1;
+        const act = actions['a' + nextSeq];
+        if (!act) break;
+        coop.appliedSeq = nextSeq;
+        applyAction(act);
+        setCoopLastMove(act);
+        if (act.uid !== myUid && !ended) {
+          setStatus(`${coopPlayerName(act.uid)}: ${describeCoopAction(act)}`);
+        }
+      }
+      if (coop.pending && coop.appliedSeq > (coop.pendingFromSeq || 0)) coop.pending = false;
+      if (room.status !== 'playing' && !ended) {
+        ended = true;
+        updateHud();
+      }
+    }
+    updateCoopUI();
+    updateHud();
+    if ($('coopOverlay').classList.contains('show')) renderCoop();
+  }
+
+  async function enterCoopRoom(rawCode) {
+    const code = Cloud.normalizeCoopCode(rawCode);
+    if (!Cloud.validCoopCode(code)) throw new Error('Неверный код комнаты.');
+    const st = Cloud.getState();
+    if (!st.user) throw new Error('Войдите через Google, чтобы войти в комнату.');
+    const old = coop;
+    if (old && old.unsubscribe) { try { old.unsubscribe(); } catch (_) {} }
+    const token = (old && old.token ? old.token : 0) + 1;
+    coop = {
+      code, uid: st.user.uid, room: null, appliedSeq: 0, pending: false,
+      pendingFromSeq: 0, unsubscribe: null, token, initialized: false,
+      finishedSent: '', gameNo: 0, finishPromise: null
+    };
+    if (old && old.code && old.code !== code) {
+      Cloud.leaveCoopRoom(old.code).catch(() => {});
+    }
+    updateCoopUI();
+    const unsub = await Cloud.subscribeCoopRoom(code, room => {
+      if (!coop || coop.token !== token) return;
+      onCoopRoomValue(room);
+    }, err => {
+      if (!coop || coop.token !== token) return;
+      coopError = err && err.message ? err.message : String(err);
+      setStatus(coopError);
+      renderCoop();
+    });
+    if (coop && coop.token === token) coop.unsubscribe = unsub;
+    else { try { unsub(); } catch (_) {} }
+  }
+
+  function exitCoopLocal(msg) {
+    const old = coop;
+    if (old && old.unsubscribe) { try { old.unsubscribe(); } catch (_) {} }
+    coop = null;
+    coopError = '';
+    const diff = DIFFS[diffKey] ? diffKey : 'easy';
+    startClassic(diff);
+    updateCoopUI();
+    renderCoop();
+    if (msg) setStatus(msg);
+  }
+
+  async function restartCoopGame(options) {
+    if (!coop || !Cloud || !Cloud.restartCoopRoom) return;
+    const code = coop.code;
+    // If the local board just ended, wait for the room to record the result
+    // and for our room snapshot to reflect it before the restart transaction
+    // checks that the game is finished.
+    if (coop.finishPromise) {
+      try { await coop.finishPromise; } catch (_) {}
+      const deadline = Date.now() + 2000;
+      while (coop && coop.code === code && coop.room &&
+             coop.room.status === 'playing' && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+    }
+    if (!coop || coop.code !== code) return;
+    await Cloud.restartCoopRoom(code, options);
+  }
+
+  function passCoopTurn() {
+    if (!coop) return;
+    if (!coopMyTurn()) { setStatus(coopTurnBlockedText()); return; }
+    if ($('shopOverlay').classList.contains('show')) {
+      setStatus('В магазине ход завершается кнопкой «Начать раунд».');
+      return;
+    }
+    submitAction({ kind: 'pass' });
+  }
+
+  async function leaveCoop() {
+    if (!coop) return;
+    const code = coop.code;
+    coopBusy = true;
+    renderCoop();
+    // Leave locally first so the room snapshot without our uid cannot race the switch to solo.
+    exitCoopLocal('Вы вышли из кооперативной комнаты.');
+    coopBusy = false;
+    renderCoop();
+    try { await Cloud.leaveCoopRoom(code); } catch (_) {}
+  }
+
+  async function autoJoinCoop(code) {
+    coopError = ''; coopBusy = true; coopJoiningCode = code;
+    renderCoop();
+    try {
+      await Cloud.joinCoopRoom(code);
+      coopPendingCode = '';
+      coopJoiningCode = '';
+      coopBusy = false;
+      await enterCoopRoom(code);
+    } catch (err) {
+      coopPendingCode = code;
+      coopError = err && err.message ? err.message : String(err);
+    } finally {
+      coopJoiningCode = '';
+      coopBusy = false;
+      renderCoop();
+    }
+  }
+  function maybeAutoJoinCoop() {
+    if (!coopPendingCode || coop || coopJoiningCode || coopAutoJoinDone || !Cloud) return;
+    const st = Cloud.getState();
+    if (!st.user || !st.available) return;
+    const code = coopPendingCode;
+    coopAutoJoinDone = true;
+    autoJoinCoop(code);
+  }
+
+  function openCoop() {
+    $('coopOverlay').classList.add('show');
+    renderCoop();
+    maybeAutoJoinCoop();
+  }
+
   // ---------- Input / wiring ----------
   document.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if ($('leaderboardOverlay').classList.contains('show')) {
+      if (e.key === 'Escape' || e.key === 'Enter') $('leaderboardOverlay').classList.remove('show');
+      return;
+    }
+    if ($('cloudOverlay').classList.contains('show')) {
+      if (e.key === 'Escape') $('cloudOverlay').classList.remove('show');
+      return;
+    }
+    if ($('coopOverlay').classList.contains('show')) {
+      if (e.key === 'Escape') $('coopOverlay').classList.remove('show');
+      return;
+    }
     if ($('statsOverlay').classList.contains('show')) {
       if (e.key === 'Escape' || e.key === 'Enter') $('statsOverlay').classList.remove('show');
       return;
@@ -1990,6 +3068,18 @@
   $('achievementsBtn').addEventListener('click', openAchievements);
   $('achievementsClose').addEventListener('click', () => $('achievementsOverlay').classList.remove('show'));
   $('achievementsOverlay').addEventListener('click', e => { if (e.target === $('achievementsOverlay')) $('achievementsOverlay').classList.remove('show'); });
+  $('leaderboardBtn').addEventListener('click', openLeaderboard);
+  $('leaderboardClose').addEventListener('click', () => $('leaderboardOverlay').classList.remove('show'));
+  $('leaderboardRefresh').addEventListener('click', loadLeaderboard);
+  $('leaderboardOverlay').addEventListener('click', e => { if (e.target === $('leaderboardOverlay')) $('leaderboardOverlay').classList.remove('show'); });
+  $('cloudBtn').addEventListener('click', openCloud);
+  $('cloudClose').addEventListener('click', () => $('cloudOverlay').classList.remove('show'));
+  $('cloudOverlay').addEventListener('click', e => { if (e.target === $('cloudOverlay')) $('cloudOverlay').classList.remove('show'); });
+  $('coopBtn').addEventListener('click', openCoop);
+  $('coopClose').addEventListener('click', () => $('coopOverlay').classList.remove('show'));
+  $('coopOverlay').addEventListener('click', e => { if (e.target === $('coopOverlay')) $('coopOverlay').classList.remove('show'); });
+  $('coopBannerOpen').addEventListener('click', openCoop);
+  $('coopPassBtn').addEventListener('click', passCoopTurn);
   $('appearanceBtn').addEventListener('click', openAppearance);
   $('appearanceClose').addEventListener('click', () => $('appearanceOverlay').classList.remove('show'));
   $('appearanceOverlay').addEventListener('click', e => { if (e.target === $('appearanceOverlay')) $('appearanceOverlay').classList.remove('show'); });
@@ -2024,8 +3114,22 @@
   $('resultClose').addEventListener('click', () => $('resultOverlay').classList.remove('show'));
   $('resultReplay').addEventListener('click', replayCurrentSeed);
   $('resultChallenge').addEventListener('click', copyChallengeLink);
-  $('resultRestart').addEventListener('click', () => {
+  $('resultRestart').addEventListener('click', async () => {
     $('resultOverlay').classList.remove('show');
+    if (coop) {
+      if (coopIsHost()) {
+        coopError = '';
+        try { await restartCoopGame(); }
+        catch (err) {
+          coopError = err && err.message ? err.message : String(err);
+          setStatus(coopError);
+          openCoop();
+        }
+        return;
+      }
+      openCoop();
+      return;
+    }
     if (mode === 'run' && !isDaily) startRun(true);
     else startClassic(diffKey, false, isDaily);
   });
@@ -2070,6 +3174,20 @@
   window.addEventListener('beforeunload', flushRunOnLeave);
   window.addEventListener('pagehide', flushRunOnLeave);
 
+  window.addEventListener('sapper:cloud-changed', () => {
+    updateCloudButton();
+    if ($('cloudOverlay').classList.contains('show')) renderCloud();
+    maybeAutoJoinCoop();
+    if (coop) updateCoopUI();
+    if ($('coopOverlay').classList.contains('show')) renderCoop();
+  });
+  window.addEventListener('sapper:progress-synced', () => {
+    updateHud();
+    updateDailyBadge();
+    if ($('statsOverlay').classList.contains('show')) openStats();
+    if ($('achievementsOverlay').classList.contains('show')) openAchievements();
+  });
+
   function spawnTitleSparks(el) {
     const r = el.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -2113,6 +3231,8 @@
     if (isMobile && localStorage.getItem('sapper-plus-reduce-motion') === null) p.reduceMotion = true;
   } catch (_) {}
   A.init();
+  if (Cloud && Cloud.init) Cloud.init();
+  updateCloudButton();
   applySideState();
   applyAccessibility();
   trainMode = p.trainMode;
@@ -2120,7 +3240,7 @@
   $('trainToggle').checked = trainMode;
   updateDailyBadge();
 
-  let urlSeed = '', urlMode = '', urlDiff = '', urlRes = '', urlDaily = '';
+  let urlSeed = '', urlMode = '', urlDiff = '', urlRes = '', urlDaily = '', urlCoop = '';
   try {
     const q = new URLSearchParams(location.search);
     urlSeed = q.get('seed') || '';
@@ -2128,7 +3248,12 @@
     urlDiff = q.get('diff') || '';
     urlRes = q.get('res') || '';
     urlDaily = q.get('daily') || '';
+    urlCoop = q.get('coop') || '';
   } catch (_) {}
+  if (urlCoop && Cloud && Cloud.normalizeCoopCode) {
+    const code = Cloud.normalizeCoopCode(urlCoop);
+    if (Cloud.validCoopCode(code)) coopPendingCode = code;
+  }
   if (urlDiff && DIFFS[urlDiff]) diffKey = urlDiff;
   if (urlDaily === '1') applyDailyIdentity(urlSeed || C.dailySeed());
   else if (urlSeed) setSeed(urlSeed);
@@ -2149,4 +3274,5 @@
     S.saveChallenge({ ...meta, challenger: activeChallenge.challenger });
     setStatus('Соперник: ' + urlRes + ' · ваш сид ' + meta.seed + '. Покажите, что вы лучше!', 'win');
   }
+  if (coopPendingCode) openCoop();
 })();

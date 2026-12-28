@@ -330,6 +330,221 @@
     }
   });
 
+  test('облако: ключи рейтинга и сбор достижений', () => {
+    const Cloud = Sapper.cloud;
+    eq(Cloud.boardKeyFor('classic', 'easy'), 'classic-easy');
+    eq(Cloud.boardKeyFor('classic', 'mid'), 'classic-mid');
+    eq(Cloud.boardKeyFor('classic', 'hard'), 'classic-hard');
+    eq(Cloud.boardKeyFor('run'), 'run');
+    eq(Cloud.boardKeyFor('daily', 'easy', '2026-01-21'), 'daily-2026-01-21');
+    eq(Cloud.sanitizeNickname('  Вася \n Пупкин  '), 'Вася Пупкин');
+    eq(Cloud.sanitizeNickname(''), 'Игрок');
+    const st = S.emptyStats();
+    st.classic.easy = { games: 2, wins: 1, bestScore: 777, bestTime: 33 };
+    st.classic.mid = { games: 1, wins: 0, bestScore: 999, bestTime: 10 };
+    st.run.bestScore = 1000;
+    st.daily.dates['2026-01-21'] = { games: 1, wins: 1, bestScore: 400, bestTime: 20 };
+    const entries = Cloud.collectLeaderboardEntries({ best: { run: 1200 }, stats: st }, 'u1', '  Вася   Пупкин ', '2026-01-21');
+    eq(entries.length, 3, 'only wins + run best');
+    const byKey = {};
+    entries.forEach(e => { byKey[e.boardKey] = e.entry; });
+    eq(byKey['classic-easy'].score, 777);
+    eq(byKey['classic-easy'].name, 'Вася Пупкин');
+    eq(byKey.run.score, 1200);
+    eq(byKey['daily-2026-01-21'].score, 400);
+    eq(byKey['classic-mid'], undefined, 'loss must not be published');
+  });
+
+  test('облако: слияние прогресса не теряет рекорды и идемпотентно', () => {
+    const Cloud = Sapper.cloud;
+    const local = { best: { easy: 500, mid: 0, hard: 0, run: 100 }, stats: S.emptyStats(), recentGames: [], trainer: [], challenges: [] };
+    local.stats.games = 5; local.stats.wins = 3; local.stats.classic.easy = { games: 4, wins: 2, bestScore: 500, bestTime: 40 };
+    local.stats.meta.treasures = 10;
+    local.stats.daily.dates['2026-01-20'] = { games: 1, wins: 1, bestScore: 100, bestTime: 30, medal: 'silver', perfect: false };
+    local.recentGames = [{ at: 100, seed: 'a', mode: 'classic', diff: 'easy', won: true, score: 100, time: 20 }];
+    local.trainer = [{ id: 't1', at: 100, seed: 'a' }];
+    local.challenges = [{ id: 'c1', at: 100, mode: 'classic', diff: 'easy', seed: 'a', mine: { won: true, score: 200, time: 20 } }];
+
+    const cloud = { best: { easy: 900, mid: 300, hard: 0, run: 50 }, stats: S.emptyStats(), recentGames: [], trainer: [], challenges: [] };
+    cloud.stats.games = 7; cloud.stats.wins = 4; cloud.stats.bestStreak = 5; cloud.stats.classic.easy = { games: 6, wins: 3, bestScore: 900, bestTime: 35 };
+    cloud.stats.meta.treasures = 6;
+    cloud.stats.daily.dates['2026-01-21'] = { games: 1, wins: 1, bestScore: 300, bestTime: 25, medal: 'gold', perfect: true };
+    cloud.stats.daily.streak = 2; cloud.stats.daily.bestStreak = 3; cloud.stats.daily.lastDate = '2026-01-21';
+    cloud.recentGames = [{ at: 200, seed: 'b', mode: 'run', won: false, score: 50, time: 10 }];
+    cloud.trainer = [{ id: 't2', at: 200, seed: 'b' }];
+    cloud.challenges = [{ id: 'c1', at: 200, mode: 'classic', diff: 'easy', seed: 'a', mine: { won: true, score: 350, time: 15 } }];
+
+    const merged = Cloud.mergeProgress(local, cloud);
+    eq(merged.best.easy, 900); eq(merged.best.mid, 300); eq(merged.best.run, 100);
+    eq(merged.stats.games, 7); eq(merged.stats.wins, 4); eq(merged.stats.bestStreak, 5);
+    eq(merged.stats.classic.easy.bestScore, 900);
+    eq(merged.stats.classic.easy.bestTime, 35, 'smaller time is better');
+    eq(merged.stats.meta.treasures, 10);
+    ok(merged.stats.daily.dates['2026-01-20'] && merged.stats.daily.dates['2026-01-21'], 'daily dates union');
+    eq(merged.stats.daily.dates['2026-01-20'].medal, 'silver');
+    eq(merged.stats.daily.dates['2026-01-21'].medal, 'gold');
+    eq(merged.stats.daily.streak, 2);
+    eq(merged.recentGames.length, 2);
+    eq(merged.recentGames[0].seed, 'b', 'newest game first');
+    eq(merged.trainer.length, 2);
+    eq(merged.challenges.length, 1);
+    eq(merged.challenges[0].mine.score, 350, 'better challenge result wins');
+    const again = Cloud.mergeProgress(merged, cloud);
+    eq(JSON.stringify(again), JSON.stringify(merged), 'merge must be idempotent');
+  });
+
+  test('кооператив: код комнаты из алфавита без похожих символов', () => {
+    const Cloud = Sapper.cloud;
+    let n = 0;
+    const code = Cloud.makeCoopCode(() => { n = (n + 0.17) % 1; return n; });
+    eq(code.length, 5);
+    ok(Cloud.validCoopCode(code), 'generated code must be valid: ' + code);
+    ok(!/[IO01]/.test(code), 'code must avoid ambiguous characters');
+    eq(Cloud.normalizeCoopCode(' ab-c2 9 '), 'ABC29');
+    ok(!Cloud.validCoopCode('ABC'), 'short code is invalid');
+    ok(!Cloud.validCoopCode('ABCDE!'), 'symbols are invalid');
+  });
+
+  test('кооператив: очередь ходов по кругу и для вышедшего игрока', () => {
+    const Cloud = Sapper.cloud;
+    const order = ['u1', 'u2', 'u3'];
+    eq(Cloud.nextCoopTurn(order, 'u1'), 'u2');
+    eq(Cloud.nextCoopTurn(order, 'u2'), 'u3');
+    eq(Cloud.nextCoopTurn(order, 'u3'), 'u1');
+    eq(Cloud.nextCoopTurn(order, 'unknown'), 'u1');
+    eq(Cloud.nextCoopTurn([], 'u1'), '');
+  });
+
+  test('кооператив: фильтр допустимых действий', () => {
+    const Cloud = Sapper.cloud;
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'open', i: 12, extra: 'x', uid: 'hack' })), JSON.stringify({ kind: 'open', i: 12 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'flag', i: 0 })), JSON.stringify({ kind: 'flag', i: 0, on: true }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'flag', i: 0, on: false })), JSON.stringify({ kind: 'flag', i: 0, on: false }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'pass' })), JSON.stringify({ kind: 'pass' }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'chord', i: 40 })), JSON.stringify({ kind: 'chord', i: 40 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'scan', i: 5 })), JSON.stringify({ kind: 'scan', i: 5 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'safe', i: 5 })), JSON.stringify({ kind: 'safe', i: 5 }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'buy', item: 'shield' })), JSON.stringify({ kind: 'buy', item: 'shield' }));
+    eq(JSON.stringify(Cloud.sanitizeCoopAction({ kind: 'nextRound' })), JSON.stringify({ kind: 'nextRound' }));
+    eq(Cloud.sanitizeCoopAction({ kind: 'open', i: -1 }), null);
+    eq(Cloud.sanitizeCoopAction({ kind: 'open', i: 1.5 }), null);
+    eq(Cloud.sanitizeCoopAction({ kind: 'buy', item: 'cheat' }), null);
+    eq(Cloud.sanitizeCoopAction({ kind: 'hack' }), null);
+    eq(Cloud.sanitizeCoopAction(null), null);
+  });
+
+  test('кооператив: новая игра в той же комнате сбрасывает партию', () => {
+    const Cloud = Sapper.cloud;
+    const base = {
+      code: 'ABCDE', hostUid: 'u1', mode: 'classic', diff: 'mid', seed: 'old-seed',
+      status: 'won', players: { u1: { name: 'A' }, u2: { name: 'B' } },
+      order: ['u2', 'u1'], turnUid: 'u1', seq: 42, gameNo: 1,
+      actions: { a1: { seq: 1, uid: 'u1', kind: 'open', i: 3 } },
+      startedAt: 100, finishedAt: 200, updatedAt: 200
+    };
+    const denied = Cloud.planCoopRestart(base, 'u2', {}, 'new-seed', 300);
+    ok(denied.error && !denied.room, 'non-host cannot restart');
+    const notFinished = Cloud.planCoopRestart(Object.assign({}, base, { status: 'playing' }), 'u1', {}, 'new-seed', 300);
+    ok(notFinished.error && !notFinished.room, 'cannot restart while playing');
+    const plan = Cloud.planCoopRestart(base, 'u1', {}, 'new-seed', 300);
+    ok(plan.room, 'host can restart: ' + plan.error);
+    eq(plan.room.status, 'playing');
+    eq(plan.room.seed, 'new-seed');
+    eq(plan.room.seq, 0);
+    eq(plan.room.gameNo, 2);
+    eq(plan.room.mode, 'classic');
+    eq(plan.room.diff, 'mid', 'same settings by default');
+    eq(plan.room.turnUid, 'u2', 'first player in order starts');
+    eq(JSON.stringify(plan.room.order), JSON.stringify(['u2', 'u1']));
+    ok(!('actions' in plan.room), 'actions are cleared');
+    eq(plan.room.finishedAt, 0);
+    eq(plan.room.updatedAt, 300);
+    eq(base.seq, 42, 'original room object is not mutated');
+    ok(base.actions, 'original actions are kept');
+    const run = Cloud.planCoopRestart(base, 'u1', { mode: 'run' }, 'seed-run', 400);
+    eq(run.room.mode, 'run');
+    eq(run.room.diff, 'easy');
+    const classic = Cloud.planCoopRestart(base, 'u1', { mode: 'classic', diff: 'hard' }, 'seed-c', 400);
+    eq(classic.room.mode, 'classic');
+    eq(classic.room.diff, 'hard');
+    const legacy = Cloud.planCoopRestart(Object.assign({}, base, { gameNo: undefined }), 'u1', {}, 's', 1);
+    eq(legacy.room.gameNo, 1, 'legacy room without gameNo gets 1');
+    eq(plan.room.apLeft, Sapper.core.COOP_AP.perTurn, 'new game starts with a full AP pool');
+  });
+
+  test('кооператив: стоимость действий в очках действия (AP)', () => {
+    const Cloud = Sapper.cloud;
+    eq(Sapper.core.COOP_AP.perTurn, 4);
+    eq(Cloud.coopActionCost({ kind: 'open', i: 0 }), 1);
+    eq(Cloud.coopActionCost({ kind: 'flag', i: 0, on: true }), 2);
+    eq(Cloud.coopActionCost({ kind: 'flag', i: 0, on: false }), 0);
+    eq(Cloud.coopActionCost({ kind: 'chord', i: 0 }), 2);
+    eq(Cloud.coopActionCost({ kind: 'scan', i: 0 }), 1);
+    eq(Cloud.coopActionCost({ kind: 'safe', i: 0 }), 1);
+    eq(Cloud.coopActionCost({ kind: 'buy', item: 'shield' }), 0);
+    eq(Cloud.coopActionCost({ kind: 'nextRound' }), 0);
+    eq(Cloud.coopActionCost({ kind: 'pass' }), 0);
+    eq(Cloud.coopRoomApLeft({ apLeft: 3 }), 3);
+    eq(Cloud.coopRoomApLeft({}), 4, 'legacy room without apLeft starts full');
+    eq(Cloud.coopRoomApLeft({ apLeft: 99 }), 4, 'apLeft is clamped');
+  });
+
+  test('кооператив: очки действия, передача хода и бесплатный магазин', () => {
+    const Cloud = Sapper.cloud;
+    const base = {
+      status: 'playing', hostUid: 'u1',
+      players: { u1: { name: 'A' }, u2: { name: 'B' } },
+      order: ['u1', 'u2'], turnUid: 'u1', seq: 0, apLeft: 4, actions: {}
+    };
+    let p = Cloud.planCoopAction(base, 'u1', { kind: 'open', i: 1 }, 10);
+    ok(p.room, 'open allowed: ' + p.error);
+    eq(p.room.apLeft, 3);
+    eq(p.room.turnUid, 'u1');
+    eq(p.room.seq, 1);
+    eq(base.apLeft, 4, 'original room is not mutated');
+    eq(Object.keys(p.room.actions).length, 1);
+    ok(Cloud.planCoopAction(base, 'u2', { kind: 'open', i: 2 }, 11).error, 'not your turn is rejected');
+    p = Cloud.planCoopAction(base, 'u1', { kind: 'flag', i: 5, on: true }, 12);
+    eq(p.room.apLeft, 2, 'flag costs 2 AP');
+    p = Cloud.planCoopAction(base, 'u1', { kind: 'flag', i: 5, on: false }, 13);
+    eq(p.room.apLeft, 4, 'unflag costs 0 AP');
+    const oneAp = Object.assign({}, base, { apLeft: 1 });
+    ok(Cloud.planCoopAction(oneAp, 'u1', { kind: 'flag', i: 5, on: true }, 14).error, 'flag needs 2 AP');
+    ok(Cloud.planCoopAction(oneAp, 'u1', { kind: 'chord', i: 5 }, 14).error, 'chord needs 2 AP');
+    eq(Cloud.planCoopAction(oneAp, 'u1', { kind: 'open', i: 5 }, 14).room.apLeft, 4, 'last AP passes the turn and refills');
+    let room = base;
+    for (let k = 0; k < 4; k++) room = Cloud.planCoopAction(room, 'u1', { kind: 'open', i: k }, 20 + k).room;
+    eq(room.apLeft, 4);
+    eq(room.turnUid, 'u2');
+    eq(room.seq, 4);
+    eq(Object.keys(room.actions).length, 4);
+    const chord = Cloud.planCoopAction(Object.assign({}, base, { apLeft: 2 }), 'u1', { kind: 'chord', i: 0 }, 30);
+    eq(chord.room.apLeft, 4);
+    eq(chord.room.turnUid, 'u2');
+    const pass = Cloud.planCoopAction(base, 'u1', { kind: 'pass' }, 31);
+    ok(pass.room, 'pass allowed: ' + pass.error);
+    eq(pass.room.turnUid, 'u2');
+    eq(pass.room.apLeft, 4);
+    eq(pass.room.actions.a1.kind, 'pass');
+    ok(Cloud.planCoopAction(base, 'u2', { kind: 'pass' }, 32).error, 'pass needs the turn');
+    const buy = Cloud.planCoopAction(base, 'u2', { kind: 'buy', item: 'shield' }, 33);
+    ok(buy.room, 'buy allowed for non-turn player: ' + buy.error);
+    eq(buy.room.apLeft, 4, 'shop purchase costs 0 AP');
+    eq(buy.room.turnUid, 'u1', 'shop purchase does not switch the turn');
+    eq(buy.room.seq, 1);
+    eq(buy.room.actions.a1.item, 'shield');
+    const next = Cloud.planCoopAction(base, 'u1', { kind: 'nextRound' }, 34);
+    eq(next.room.turnUid, 'u2');
+    eq(next.room.apLeft, 4);
+    ok(Cloud.planCoopAction(base, 'u2', { kind: 'nextRound' }, 35).error, 'nextRound needs the turn');
+    eq(Cloud.planCoopAction(base, 'u1', { kind: 'scan', i: 1 }, 36).room.apLeft, 3);
+    eq(Cloud.planCoopAction(base, 'u1', { kind: 'safe', i: 1 }, 37).room.apLeft, 3);
+    const legacy = Object.assign({}, base);
+    delete legacy.apLeft;
+    eq(Cloud.planCoopAction(legacy, 'u1', { kind: 'open', i: 1 }, 38).room.apLeft, 3);
+    ok(Cloud.planCoopAction(Object.assign({}, base, { status: 'won' }), 'u1', { kind: 'pass' }, 39).error, 'finished room rejects actions');
+  });
+
   // --- runner ---
   const list = document.getElementById('list');
   const summary = document.getElementById('summary');

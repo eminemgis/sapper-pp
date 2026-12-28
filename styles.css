@@ -321,6 +321,18 @@
   .stats-table th, .stats-table td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; }
   .stats-table th { color:var(--muted); font-weight:600; }
   .stats-table td:not(:first-child) { font-variant-numeric:tabular-nums; }
+  .leaderboard-tabs { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0 10px; }
+  .leaderboard-tabs button { padding:5px 9px; font-size:12px; }
+  .leaderboard-table td:first-child { width:44px; color:var(--muted); }
+  .leaderboard-table tr.me td { background:rgba(88,166,255,.12); }
+  .leaderboard-table td.name { color:var(--text); }
+  .cloud-status { padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:#0d1117; margin:8px 0 12px; color:var(--muted); font-size:13px; line-height:1.5; }
+  .cloud-status.ok { border-color:#2ea043; color:#7ee787; }
+  .cloud-status.err { border-color:#da3633; color:#ffa198; }
+  .cloud-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .cloud-row label { color:var(--muted); font-size:13px; }
+  .cloud-row input[type=text] { padding:7px 9px; background:#0d1117; border:1px solid var(--line); border-radius:7px; color:var(--text); font:inherit; width:220px; max-width:100%; }
+  .cloud-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
   @media (max-width: 1100px) { .toolbar-hint { display:none; } }
   @media (max-width: 760px) {
     .toolbar { gap:6px; padding:8px; }
@@ -442,3 +454,22 @@
     .music-track { display:none; }
     .time-label { min-width:66px; }
   }
+
+/* Co-op rooms */
+.coop-banner { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:8px 10px; margin-bottom:8px; border:1px solid #388bfd; border-radius:9px; background:#0d1b2e; color:#a5d6ff; font-size:13px; }
+.coop-banner b { color: var(--text); }
+.coop-banner.my-turn { border-color:#2ea043; background:#0d2115; color:#7ee787; }
+.coop-banner button { padding:5px 10px; font-size:12px; }
+.coop-banner-actions { display:inline-flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.coop-turn-badge { display:inline-block; padding:2px 7px; border-radius:999px; background:#1f6feb; color:#fff; font-size:11px; margin-left:6px; }
+.coop-player-list { display:flex; flex-direction:column; gap:6px; margin:10px 0; }
+.coop-player { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#0d1117; font-size:13px; }
+.coop-player.turn { border-color:#2ea043; }
+.coop-player .me { color: var(--muted); font-size:11px; }
+.coop-code { font: 700 22px ui-monospace, Consolas, monospace; letter-spacing: 3px; color: var(--gold); }
+.coop-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+.coop-row input, .coop-row select { padding:7px 9px; background:#0d1117; border:1px solid var(--line); border-radius:7px; color:var(--text); font:inherit; }
+.coop-log { display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto; margin-top:8px; padding:8px; border:1px solid var(--line); border-radius:8px; background:#0d1117; font-size:12px; color:var(--muted); }
+.coop-log .mine { color: var(--text); }
+.cell.last-move { box-shadow: inset 0 0 0 2px #ffd866; }
+#board.coop-locked .cell { cursor: not-allowed; }
