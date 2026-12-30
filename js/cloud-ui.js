@@ -243,16 +243,18 @@
   }
 
   function updateCloudButton() {
-    const btn = $('cloudBtn');
-    if (!btn || !Cloud) return;
+    if (!Cloud) return;
     const st = Cloud.getState();
-    if (st.user) {
-      btn.textContent = st.syncing ? '☁️ Синхр…' : '☁️ Облако ✓';
-      btn.title = st.status === 'error' ? 'Облако: ошибка синхронизации' : 'Облако: вход выполнен';
-    } else {
-      btn.textContent = '☁️ Облако';
-      btn.title = 'Аккаунт и синхронизация прогресса';
-    }
+    const quick = $('cloudQuickBtn');
+    if (!quick) return;
+    const error = st.user && st.status === 'error';
+    quick.classList.toggle('on', !!(st.user && !error));
+    quick.classList.toggle('err', !!error);
+    const label = st.user
+      ? (st.syncing ? 'Облако: синхронизация…' : (error ? 'Облако: ошибка синхронизации' : 'Облако: вход выполнен'))
+      : 'Облако: вход и синхронизация';
+    quick.title = label;
+    quick.setAttribute('aria-label', label);
   }
 
   Sapper.cloudUI = { openCloud, renderCloud, updateCloudButton, openLeaderboard, loadLeaderboard };
