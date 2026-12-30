@@ -311,18 +311,23 @@
   }
 
   function syncModeUI() {
+    const activeMode = isDaily ? 'daily' : mode;
     document.querySelectorAll('#modeSeg button').forEach(b => {
-      b.classList.toggle('on', (b.dataset.mode === 'run') === (mode === 'run'));
+      b.classList.toggle('on', b.dataset.mode === activeMode);
     });
-    $('difficulty').style.display = mode === 'classic' ? '' : 'none';
+    $('difficulty').style.display = mode === 'classic' && !isDaily ? '' : 'none';
     $('roundBadge').style.display = mode === 'run' ? '' : 'none';
     $('shieldStat').style.display = mode === 'run' ? '' : 'none';
     $('bankStat').style.display = mode === 'run' ? '' : 'none';
     $('livesStat').style.display = mode === 'run' ? '' : 'none';
     $('safeBtn').style.display = mode === 'run' ? '' : 'none';
-    $('dailyBtn').classList.toggle('on', isDaily);
     if (mode === 'run') $('roundVal').textContent = `${runRound + 1}/10`;
-    $('resumeBtn').style.display = (mode !== 'run' && !coop && S.loadRun()) ? '' : 'none';
+    const snap = (mode !== 'run' && !coop) ? S.loadRun() : null;
+    const banner = $('resumeBanner');
+    if (banner) {
+      banner.style.display = snap ? '' : 'none';
+      if (snap) $('resumeInfo').textContent = `Раунд ${(Number(snap.runRound) || 0) + 1}/10 · счёт ${Number(snap.runScore) || 0}`;
+    }
   }
 
   function resetRunState() {
@@ -499,6 +504,8 @@
     reviewData = null;
     lastResult = null;
     $('reviewBtn').style.display = 'none';
+    $('resultReview').style.display = 'none';
+    $('statusActions').style.display = 'none';
     lastTrainKey = '';
     setScanArmed(false);
     applyInventoryToRound();
@@ -602,6 +609,7 @@
   }
 
   function closeOverlays() {
+    $('menuOverlay').classList.remove('show');
     $('shopOverlay').classList.remove('show');
     $('resultOverlay').classList.remove('show');
     $('reviewOverlay').classList.remove('show');
@@ -1316,6 +1324,8 @@
       const board = C.generateBoard(seed, cfg.w, cfg.h, cfg.mines, firstOpen ? firstOpen.i : undefined);
       reviewData = V.reviewMistake({ board, w: cfg.w, h: cfg.h, mines: cfg.mines, history, fatalIdx: idx });
       $('reviewBtn').style.display = reviewData ? '' : 'none';
+      $('resultReview').style.display = reviewData ? '' : 'none';
+      $('statusActions').style.display = reviewData ? '' : 'none';
       if (reviewData && reviewData.fatalIdx != null) saveTrainerFromReview();
       if (reviewData && reviewData.hint) {
         const st = $('status');
@@ -1432,8 +1442,10 @@
   }
 
   function updateDailyBadge() {
+    const el = $('dailyBest');
+    if (!el) return;
     const rec = S.getDailyRecord(dailyDate || C.dateKey());
-    $('dailyBest').textContent = String(rec.bestScore || 0);
+    el.textContent = String(rec.bestScore || 0);
   }
 
   function updateHud() {
@@ -1475,6 +1487,8 @@
     el.textContent = text;
     el.classList.remove('win', 'lose');
     if (kind) el.classList.add(kind);
+    const note = $('menuNote');
+    if (note) note.textContent = text;
   }
 
   // ---------- Run resume ----------
@@ -1889,8 +1903,13 @@
   function updateCoopUI() {
     const banner = $('coopBanner');
     if (!banner) return;
-    const coopBtn = $('coopBtn');
-    if (coopBtn) coopBtn.textContent = coop ? '🤝 Комната ' + coop.code : '🤝 Кооператив';
+    const coopQuick = $('coopQuickBtn');
+    if (coopQuick) {
+      coopQuick.classList.toggle('on', !!coop);
+      const label = coop ? 'Кооператив · комната ' + coop.code : 'Кооператив';
+      coopQuick.title = label;
+      coopQuick.setAttribute('aria-label', label);
+    }
     if (!coop) {
       banner.style.display = 'none';
       boardEl.classList.remove('coop-locked');
@@ -2414,7 +2433,8 @@
     getActiveChallenge: () => activeChallenge,
     setActiveChallenge: v => { activeChallenge = v; },
     getReviewData: () => reviewData,
-    getCfg: () => cfg
+    getCfg: () => cfg,
+    refreshAccessibility: () => applyAccessibility()
   });
 
   // In the shop Escape keeps its old meaning and starts the next round.
@@ -2526,12 +2546,12 @@
       ? '⚑ Режим флага: касание закрытой клетки ставит или снимает флаг.'
       : 'Режим флага выключен: касание открывает клетку.');
   });
-  $('toolsToggle').addEventListener('click', () => {
-    const open = $('toolbar').classList.toggle('tools-open');
-    $('toolsToggle').textContent = open ? '☰ Скрыть' : '☰ Ещё';
-    $('toolsToggle').title = open ? 'Скрыть дополнительные настройки' : 'Показать дополнительные настройки';
-    $('toolsToggle').setAttribute('aria-expanded', String(open));
+  $('menuBtn').addEventListener('click', () => {
+    $('menuNote').textContent = '';
+    $('menuOverlay').classList.add('show');
   });
+  $('menuClose').addEventListener('click', () => $('menuOverlay').classList.remove('show'));
+  $('menuOverlay').addEventListener('click', e => { if (e.target === $('menuOverlay')) $('menuOverlay').classList.remove('show'); });
   $('audioToggle').addEventListener('click', () => {
     const open = $('topActions').classList.toggle('audio-open');
     $('audioToggle').setAttribute('aria-expanded', String(open));
@@ -2585,6 +2605,15 @@
   $('copySeedLink').addEventListener('click', () => copyToClipboard(buildShareUrl(false), 'Ссылка на поле скопирована.'));
   $('copySeedResult').addEventListener('click', () => copyToClipboard(buildShareUrl(true), 'Ссылка с результатом скопирована.'));
   $('shareBtn').addEventListener('click', () => copyToClipboard(buildShareUrl(true), 'Ссылка с сидом и результатом скопирована — отправьте её другу.'));
+  let shareQuickTimer = null;
+  $('shareQuickBtn').addEventListener('click', () => {
+    copyToClipboard(buildShareUrl(true), 'Ссылка с сидом и результатом скопирована — отправьте её другу.');
+    const btn = $('shareQuickBtn');
+    btn.textContent = '✓';
+    btn.classList.add('done');
+    clearTimeout(shareQuickTimer);
+    shareQuickTimer = setTimeout(() => { btn.textContent = '🔗'; btn.classList.remove('done'); }, 1600);
+  });
   $('seedVal').addEventListener('click', () => {
     const s = mode === 'run' ? runBaseSeed : seed;
     copyToClipboard(s, 'Сид скопирован: ' + s);
@@ -2599,47 +2628,60 @@
   $('helpBtn').addEventListener('click', () => $('helpOverlay').classList.add('show'));
   $('closeHelp').addEventListener('click', () => $('helpOverlay').classList.remove('show'));
   $('helpOverlay').addEventListener('click', e => { if (e.target === $('helpOverlay')) $('helpOverlay').classList.remove('show'); });
-  $('statsBtn').addEventListener('click', Panels.openStats);
+  // Flat navigation: a menu item closes the menu before opening its panel, so
+  // there are never two dialogs stacked on top of each other.
+  function openFromMenu(open) {
+    $('menuOverlay').classList.remove('show');
+    open();
+  }
+  $('statsQuickBtn').addEventListener('click', Panels.openStats);
   $('statsClose').addEventListener('click', () => $('statsOverlay').classList.remove('show'));
   $('shareCardBtn').addEventListener('click', downloadResultCard);
   $('statsOverlay').addEventListener('click', e => { if (e.target === $('statsOverlay')) $('statsOverlay').classList.remove('show'); });
-  $('achievementsBtn').addEventListener('click', Panels.openAchievements);
+  $('achievementsQuickBtn').addEventListener('click', Panels.openAchievements);
   $('achievementsClose').addEventListener('click', () => $('achievementsOverlay').classList.remove('show'));
   $('achievementsOverlay').addEventListener('click', e => { if (e.target === $('achievementsOverlay')) $('achievementsOverlay').classList.remove('show'); });
-  $('leaderboardBtn').addEventListener('click', CloudUI.openLeaderboard);
+  $('leaderboardBtn').addEventListener('click', () => openFromMenu(CloudUI.openLeaderboard));
   $('leaderboardClose').addEventListener('click', () => $('leaderboardOverlay').classList.remove('show'));
   $('leaderboardRefresh').addEventListener('click', CloudUI.loadLeaderboard);
   $('leaderboardOverlay').addEventListener('click', e => { if (e.target === $('leaderboardOverlay')) $('leaderboardOverlay').classList.remove('show'); });
-  $('cloudBtn').addEventListener('click', CloudUI.openCloud);
+  $('cloudQuickBtn').addEventListener('click', CloudUI.openCloud);
   $('cloudClose').addEventListener('click', () => $('cloudOverlay').classList.remove('show'));
   $('cloudOverlay').addEventListener('click', e => { if (e.target === $('cloudOverlay')) $('cloudOverlay').classList.remove('show'); });
-  $('coopBtn').addEventListener('click', openCoop);
+  $('coopQuickBtn').addEventListener('click', openCoop);
   $('coopClose').addEventListener('click', () => $('coopOverlay').classList.remove('show'));
   $('coopOverlay').addEventListener('click', e => { if (e.target === $('coopOverlay')) $('coopOverlay').classList.remove('show'); });
   $('coopBannerOpen').addEventListener('click', openCoop);
   $('coopPassBtn').addEventListener('click', passCoopTurn);
-  $('appearanceBtn').addEventListener('click', Panels.openAppearance);
+  $('appearanceQuickBtn').addEventListener('click', Panels.openAppearance);
   $('appearanceClose').addEventListener('click', () => $('appearanceOverlay').classList.remove('show'));
   $('appearanceOverlay').addEventListener('click', e => { if (e.target === $('appearanceOverlay')) $('appearanceOverlay').classList.remove('show'); });
-  $('challengeBtn').addEventListener('click', Panels.openChallenges);
+  $('challengeBtn').addEventListener('click', () => openFromMenu(Panels.openChallenges));
   $('challengeClose').addEventListener('click', () => $('challengeOverlay').classList.remove('show'));
   $('challengeOverlay').addEventListener('click', e => { if (e.target === $('challengeOverlay')) $('challengeOverlay').classList.remove('show'); });
-  $('reviewBtn').addEventListener('click', Panels.openReview);
+  $('reviewBtn').addEventListener('click', () => openFromMenu(Panels.openReview));
+  $('reviewQuickBtn').addEventListener('click', Panels.openReview);
+  $('trainerQuickBtn').addEventListener('click', Panels.openTrainer);
+  $('resultReview').addEventListener('click', () => {
+    $('resultOverlay').classList.remove('show');
+    Panels.openReview();
+  });
   $('reviewReplay').addEventListener('click', replayCurrentSeed);
   $('reviewClose').addEventListener('click', () => $('reviewOverlay').classList.remove('show'));
   $('reviewOverlay').addEventListener('click', e => { if (e.target === $('reviewOverlay')) $('reviewOverlay').classList.remove('show'); });
-  $('trainerBtn').addEventListener('click', Panels.openTrainer);
+  $('trainerBtn').addEventListener('click', () => openFromMenu(Panels.openTrainer));
   $('trainerClose').addEventListener('click', () => $('trainerOverlay').classList.remove('show'));
   $('trainerClear').addEventListener('click', () => { S.clearTrainer(); Panels.openTrainer(); });
   $('trainerOverlay').addEventListener('click', e => { if (e.target === $('trainerOverlay')) $('trainerOverlay').classList.remove('show'); });
-  $('dailyBtn').addEventListener('click', startDaily);
   $('resumeBtn').addEventListener('click', restoreRun);
 
   $('modeSeg').addEventListener('click', e => {
     const b = e.target.closest('button[data-mode]');
     if (!b) return;
-    if (b.dataset.mode === mode) return;
-    if (b.dataset.mode === 'run') startRun(true); else startClassic(diffKey);
+    const target = b.dataset.mode;
+    if (target === 'daily') { if (!isDaily) startDaily(); return; }
+    if (target === mode && !isDaily) return;
+    if (target === 'run') startRun(true); else startClassic(diffKey);
   });
   $('difficulty').addEventListener('click', e => {
     const b = e.target.closest('button[data-diff]');

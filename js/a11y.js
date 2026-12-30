@@ -13,6 +13,7 @@
 
   const stack = [];          // currently open overlays, last = topmost
   const escapeHooks = {};    // overlay id -> custom Escape handler
+  const openers = new Map(); // overlay id -> element focused before it opened
   let lastFocus = null;
   let started = false;
 
@@ -48,6 +49,13 @@
     try { target.focus({ preventScroll: true }); } catch (_) { try { target.focus(); } catch (_) {} }
   }
 
+  function safeFocus(el) {
+    if (el && document.contains(el) && typeof el.focus === 'function' && visible(el)) {
+      try { el.focus({ preventScroll: true }); return true; } catch (_) {}
+    }
+    return false;
+  }
+
   // Reconcile the open-dialog stack with the DOM.
   function sync() {
     const previousTop = topOverlay();
@@ -57,21 +65,34 @@
     }
     open.forEach(el => { if (stack.indexOf(el) < 0) stack.push(el); });
 
+    const openIds = new Set(open.map(el => el.id));
+    const prevOpener = previousTop ? openers.get(previousTop.id) : null;
+    openers.forEach((_, id) => { if (!openIds.has(id)) openers.delete(id); });
+
     const top = topOverlay();
     if (top) {
-      if (top !== previousTop || (!top.contains(document.activeElement))) {
-        // Move focus into the dialog before marking the background inert/aria-hidden.
-        if (!previousTop) lastFocus = document.activeElement;
+      if (!previousTop) lastFocus = document.activeElement;
+      if (top !== previousTop) {
+        const active = document.activeElement;
+        if (!openers.has(top.id)) {
+          openers.set(top.id, active && active !== document.body ? active : null);
+        }
+        // Nested dialog closed while another one stays open: put focus back
+        // on the trigger inside the remaining dialog (e.g. a menu item).
+        if (previousTop && prevOpener && top.contains(prevOpener) && safeFocus(prevOpener)) {
+          // focus restored to the trigger
+        } else {
+          focusDialog(top);
+        }
+      } else if (!top.contains(document.activeElement)) {
         focusDialog(top);
       }
       setBackgroundInert(true);
     } else if (previousTop) {
       setBackgroundInert(false);
-      const back = lastFocus;
+      const fallback = lastFocus;
       lastFocus = null;
-      if (back && document.contains(back) && typeof back.focus === 'function') {
-        try { back.focus({ preventScroll: true }); } catch (_) {}
-      }
+      if (!safeFocus(prevOpener) && fallback !== prevOpener) safeFocus(fallback);
     }
   }
 

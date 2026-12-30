@@ -24,8 +24,8 @@ test('модалки: role=dialog, фокус внутри, Tab не выход�
     expect(await page.locator('#' + d.labelledby).count(), d.id + ' label').toBe(1);
   }
 
-  // Open Stats with the keyboard.
-  await page.locator('#statsBtn').focus();
+  // Open Stats with the keyboard from its quick action.
+  await page.locator('#statsQuickBtn').focus();
   await page.keyboard.press('Enter');
   const stats = page.locator('#statsOverlay');
   await expect(stats).toHaveClass(/show/);
@@ -40,11 +40,23 @@ test('модалки: role=dialog, фокус внутри, Tab не выход�
     expect(await page.evaluate(() => document.getElementById('statsOverlay').contains(document.activeElement))).toBe(true);
   }
 
-  // Escape closes the top dialog and restores focus to the trigger.
+  // Escape closes the dialog and restores focus to the quick action.
   await page.keyboard.press('Escape');
   await expect(stats).not.toHaveClass(/show/);
   await expect(page.locator('.app')).not.toHaveAttribute('inert', '');
-  await expect.poll(() => page.evaluate(() => document.activeElement && document.activeElement.id)).toBe('statsBtn');
+  await expect.poll(() => page.evaluate(() => document.activeElement && document.activeElement.id)).toBe('statsQuickBtn');
+
+  // Flat navigation: a menu item closes the menu before opening its panel.
+  await page.locator('#menuBtn').click();
+  await expect(page.locator('#menuOverlay')).toHaveClass(/show/);
+  await page.locator('#challengeBtn').click();
+  await expect(page.locator('#menuOverlay')).not.toHaveClass(/show/);
+  await expect(page.locator('#challengeOverlay')).toHaveClass(/show/);
+  expect(await page.locator('.overlay.show').count()).toBe(1);
+  await expect.poll(() => page.evaluate(() => document.getElementById('challengeOverlay').contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#challengeOverlay')).not.toHaveClass(/show/);
+  await expect.poll(() => page.evaluate(() => document.activeElement && document.activeElement.id)).toBe('menuBtn');
 
   // Game hotkeys do not leak through an open dialog.
   await page.keyboard.press('h');
@@ -57,7 +69,7 @@ test('модалки: role=dialog, фокус внутри, Tab не выход�
   await expect(page.locator('#helpOverlay')).not.toHaveClass(/show/);
 
   // Backdrop click still closes.
-  await page.locator('#achievementsBtn').click();
+  await page.locator('#achievementsQuickBtn').click();
   await expect(page.locator('#achievementsOverlay')).toHaveClass(/show/);
   await page.locator('#achievementsOverlay').click({ position: { x: 5, y: 5 } });
   await expect(page.locator('#achievementsOverlay')).not.toHaveClass(/show/);
