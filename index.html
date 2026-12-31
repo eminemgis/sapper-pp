@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <title>Сапёр+: забег и магазин</title>
-  <link rel="stylesheet" href="styles.css?v=20261228e">
+  <link rel="stylesheet" href="styles.css?v=20261230c">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -63,6 +63,7 @@
     <div class="seg" id="modeSeg">
       <button data-mode="classic" class="on">Классика</button>
       <button data-mode="run">Забег</button>
+      <button data-mode="daily" title="Ежедневное испытание: одно поле на всех">📅 День</button>
     </div>
     <div class="seg" id="difficulty">
       <button data-diff="easy" class="on"><span class="btn-long">Лёгкий </span>9×9</button>
@@ -76,39 +77,23 @@
     <label class="train-ctrl" title="Подсказки: подсветить гарантированный ход с причиной (доп. к обучению)">
       <input type="checkbox" id="hintToggle"><span class="btn-long"> Подсказки</span><span class="btn-short">Подск.</span>
     </label>
-    <div class="tool-group mobile-secondary" title="Сид поля: вставьте сид друга и нажмите ✓. Кнопки справа — ссылка на поле и ссылка с результатом.">
-      <input id="seedInput" type="text" spellcheck="false" aria-label="Сид поля" placeholder="Сид">
-      <button id="applySeed" title="Применить сид">✓</button>
-      <button id="copySeedLink" title="Скопировать ссылку на поле">🔗</button>
-      <button id="copySeedResult" title="Скопировать ссылку с сидом и результатом">📋</button>
-    </div>
-    <div class="tool-group mobile-secondary" title="Доступность: масштаб поля, меньше анимаций, палитра для дальтоников">
-      <input id="cellScale" type="range" min="70" max="140" value="100" title="Масштаб поля">
-      <span id="cellScaleLabel" class="tool-label">100%</span>
-      <label class="tool-check" title="Меньше анимаций"><input type="checkbox" id="reduceMotion"> 🐢</label>
-      <label class="tool-check" title="Палитра для дальтоников"><input type="checkbox" id="colorBlind"> 🎨</label>
-    </div>
-    <div class="spacer mobile-secondary"></div>
     <button id="pauseBtn" title="Пауза (P)" style="display:none"><span class="btn-long">⏸ Пауза</span><span class="btn-short">⏸</span></button>
     <button id="scanBtn" title="Сканер (S)"><span class="btn-long">🔍 Сканер: </span><span class="btn-short">🔍 </span><b id="scanCount">3</b></button>
     <button id="safeBtn" title="Открыть случайную безопасную клетку" style="display:none"><span class="btn-long">✨ Безопасное: </span><span class="btn-short">✨ </span><b id="safeCount">0</b></button>
     <button id="flagModeBtn" title="Режим флага: касание закрытой клетки ставит или снимает флаг" aria-pressed="false"><span class="btn-long">⚑ Флаг</span><span class="btn-short">⚑</span></button>
     <button id="hintBtn" title="Показать безопасный ход (Q)"><span class="btn-long">💡 Подсказать</span><span class="btn-short">💡</span></button>
-    <button id="toolsToggle" title="Показать дополнительные настройки" aria-expanded="false">☰ Ещё</button>
-    <button id="shareBtn" class="mobile-secondary" title="Скопировать ссылку с сидом и вашим результатом">🔗 Поделиться</button>
-    <button id="challengeBtn" class="mobile-secondary" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">🏁 Вызовы</button>
-    <button id="dailyBtn" class="mobile-secondary" title="Ежедневное испытание: одно поле на всех, свой рекорд дня">📅 Ежедневное испытание</button>
-    <span id="dailyBadge" class="mode-badge mobile-secondary" title="Ваш лучший результат в ежедневном испытании">Рекорд дня: <b id="dailyBest">0</b></span>
-    <button id="statsBtn" class="mobile-secondary" title="Статистика игр (Statistics)">📊 Статистика</button>
-    <button id="achievementsBtn" class="mobile-secondary" title="Достижения и прогресс">🏆 Достижения</button>
-    <button id="leaderboardBtn" class="mobile-secondary" title="Рейтинг игроков">🏅 Рейтинг</button>
-    <button id="coopBtn" class="mobile-secondary" title="Кооператив по очереди на общем поле">🤝 Кооператив</button>
-    <button id="cloudBtn" class="mobile-secondary" title="Аккаунт и синхронизация прогресса">☁️ Облако</button>
-    <button id="appearanceBtn" class="mobile-secondary" title="Настройки внешнего вида">🎨 Внешний вид</button>
-    <button id="reviewBtn" class="mobile-secondary" title="Разбор последней партии" style="display:none">🔎 Разбор</button>
-    <button id="trainerBtn" class="mobile-secondary" title="Тренажёр на ошибках из разборов">🎯 Тренажёр</button>
-    <button id="resumeBtn" class="mobile-secondary" title="Продолжить незавершённый забег" style="display:none">▶ Продолжить забег</button>
-    <span class="toolbar-hint mobile-secondary">ЛКМ — открыть · ПКМ — флаг</span>
+    <span class="toolbar-hint">ЛКМ — открыть · ПКМ — флаг</span>
+    <div class="toolbar-end">
+      <div class="quick-actions" id="quickActions" role="group" aria-label="Быстрые действия">
+        <button id="coopQuickBtn" class="quick-btn" type="button" title="Кооператив" aria-label="Кооператив">🤝</button>
+        <button id="cloudQuickBtn" class="quick-btn" type="button" title="Облако: вход и синхронизация" aria-label="Облако: вход и синхронизация">☁️</button>
+        <button id="statsQuickBtn" class="quick-btn" type="button" title="Статистика" aria-label="Статистика">📊</button>
+        <button id="achievementsQuickBtn" class="quick-btn" type="button" title="Достижения" aria-label="Достижения">🏆</button>
+        <button id="appearanceQuickBtn" class="quick-btn" type="button" title="Внешний вид и доступность" aria-label="Внешний вид и доступность">🎨</button>
+        <button id="shareQuickBtn" class="quick-btn" type="button" title="Поделиться результатом" aria-label="Поделиться результатом">🔗</button>
+      </div>
+      <button id="menuBtn" title="Открыть меню" aria-haspopup="dialog" aria-controls="menuOverlay">☰ Меню</button>
+    </div>
   </div>
 
   <div class="hud" id="hud">
@@ -122,7 +107,7 @@
     <div class="stat card hud-secondary" id="livesStat" style="display:none"><div class="label">Шанс</div><div class="value" id="lifeVal">0/1</div></div>
     <div class="stat card treasure hud-secondary hud-extra"><div class="label">Сокровища</div><div class="value" id="treasureVal">0/0</div></div>
     <div class="stat card hud-secondary hud-extra"><div class="label">Рекорд</div><div class="value" id="bestVal">0</div></div>
-    <div class="stat card hud-secondary hud-extra" title="Нажмите, чтобы скопировать сид. Вставьте его в поле «Сид» вверху или отправьте ссылку кнопкой «Поделиться»."><div class="label">Сид ↗</div><div class="value seed-value" id="seedVal">—</div></div>
+    <div class="stat card hud-secondary hud-extra" title="Нажмите, чтобы скопировать сид. Вставьте его в поле «Сид» в меню или отправьте ссылку кнопкой «Поделиться»."><div class="label">Сид ↗</div><div class="value seed-value" id="seedVal">—</div></div>
     <button id="hudToggle" class="hud-toggle mobile-only-btn" title="Показать/скрыть подробности" aria-expanded="false">⋯</button>
   </div>
 
@@ -130,6 +115,14 @@
     <span style="color:var(--muted)">Серия</span>
     <div class="track"><div class="fill" id="comboFill"></div></div>
     <span class="hint">Быстрые верные открытия усиливают множитель до ×8</span>
+  </div>
+
+  <div id="resumeBanner" class="resume-banner card" style="display:none">
+    <div class="resume-text">
+      <b>▶ Незавершённый забег</b>
+      <span id="resumeInfo"></span>
+    </div>
+    <button id="resumeBtn" class="primary" type="button" title="Продолжить незавершённый забег">▶ Продолжить забег</button>
   </div>
 
   <div class="game-wrap">
@@ -165,6 +158,77 @@
            <span class="key">1</span><span class="key">2</span><span class="key">3</span> сложность (классика) · <span class="key">R</span> новая игра</p>
       </div>
       <div class="status card" id="status" role="status" aria-live="polite">Выберите режим. В забеге очки можно тратить в магазине между раундами.</div>
+      <div class="status-actions" id="statusActions" style="display:none">
+        <button id="reviewQuickBtn" type="button" title="Разбор последней партии">🔎 Разбор</button>
+        <button id="trainerQuickBtn" type="button" title="Тренажёр на ошибках из разборов">🎯 Тренажёр</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay menu-overlay" id="menuOverlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+  <div class="modal card menu-sheet" tabindex="-1">
+    <div class="menu-head">
+      <h2 id="menuTitle">☰ Меню</h2>
+      <button id="menuClose" class="menu-close" type="button" title="Закрыть меню" aria-label="Закрыть меню">✕</button>
+    </div>
+    <div class="menu-note" id="menuNote" role="status" aria-live="polite"></div>
+    <div class="menu-scroll">
+      <section class="menu-group" aria-labelledby="menuMoreTitle">
+        <h3 class="menu-group-title" id="menuMoreTitle">Дополнительно</h3>
+        <button id="challengeBtn" class="menu-row" type="button" title="Вызовы по сиду: ссылка-соревнование и локальные рекорды">
+          <span class="menu-ico" aria-hidden="true">🏁</span>
+          <span class="menu-text">
+            <span class="menu-title">Вызовы</span>
+            <span class="menu-sub">Соревнование по сиду и локальные рекорды</span>
+          </span>
+          <span class="menu-chev" aria-hidden="true">›</span>
+        </button>
+        <button id="leaderboardBtn" class="menu-row" type="button" title="Рейтинг игроков">
+          <span class="menu-ico" aria-hidden="true">🏅</span>
+          <span class="menu-text">
+            <span class="menu-title">Рейтинг</span>
+            <span class="menu-sub">Лучшие игроки</span>
+          </span>
+          <span class="menu-chev" aria-hidden="true">›</span>
+        </button>
+        <button id="reviewBtn" class="menu-row" type="button" title="Разбор последней партии" style="display:none">
+          <span class="menu-ico" aria-hidden="true">🔎</span>
+          <span class="menu-text">
+            <span class="menu-title">Разбор партии</span>
+            <span class="menu-sub">Ошибка последней партии и упущенный ход</span>
+          </span>
+          <span class="menu-chev" aria-hidden="true">›</span>
+        </button>
+        <button id="trainerBtn" class="menu-row" type="button" title="Тренажёр на ошибках из разборов">
+          <span class="menu-ico" aria-hidden="true">🎯</span>
+          <span class="menu-text">
+            <span class="menu-title">Тренажёр</span>
+            <span class="menu-sub">Задачи по ошибкам из разборов</span>
+          </span>
+          <span class="menu-chev" aria-hidden="true">›</span>
+        </button>
+      </section>
+      <section class="menu-group" aria-labelledby="menuShareTitle">
+        <h3 class="menu-group-title" id="menuShareTitle">Поделиться и сид</h3>
+        <button id="shareBtn" class="menu-row" type="button" title="Скопировать ссылку с сидом и вашим результатом">
+          <span class="menu-ico" aria-hidden="true">🔗</span>
+          <span class="menu-text">
+            <span class="menu-title">Поделиться результатом</span>
+            <span class="menu-sub">Ссылка с сидом и вашим результатом</span>
+          </span>
+          <span class="menu-chev" aria-hidden="true">›</span>
+        </button>
+        <div class="menu-seed" title="Сид поля: вставьте сид друга и нажмите ✓. Кнопки справа — ссылка на поле и ссылка с результатом.">
+          <label for="seedInput" class="menu-seed-label">Сид поля</label>
+          <div class="menu-seed-row">
+            <input id="seedInput" type="text" spellcheck="false" aria-label="Сид поля" placeholder="Вставьте сид друга">
+            <button id="applySeed" type="button" title="Применить сид" aria-label="Применить сид">✓</button>
+            <button id="copySeedLink" type="button" title="Скопировать ссылку на поле" aria-label="Скопировать ссылку на поле">🔗</button>
+            <button id="copySeedResult" type="button" title="Скопировать ссылку с сидом и результатом" aria-label="Скопировать ссылку с сидом и результатом">📋</button>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 </div>
@@ -242,6 +306,7 @@
     <div id="resultCoopScores" class="coop-scores" style="display:none"></div>
     <div class="close-row">
       <button id="resultClose">Закрыть</button>
+      <button id="resultReview" type="button" style="display:none">🔎 Разбор</button>
       <button id="resultReplay">↻ Тот же сид</button>
       <button id="resultChallenge">🏁 Скопировать вызов</button>
       <button class="primary" id="resultRestart">Новый забег</button>
@@ -267,8 +332,24 @@
 
 <div class="overlay" id="appearanceOverlay" role="dialog" aria-modal="true" aria-labelledby="appearanceTitle">
   <div class="modal card" tabindex="-1">
-    <h2 id="appearanceTitle">🎨 Настройки внешнего вида</h2>
+    <h2 id="appearanceTitle">🎨 Внешний вид и доступность</h2>
     <div id="appearanceBody"></div>
+    <h3 class="settings-subtitle">♿ Доступность</h3>
+    <div class="a11y-settings">
+      <label class="a11y-row" title="Масштаб поля">
+        <span>Масштаб поля</span>
+        <input id="cellScale" type="range" min="70" max="140" value="100" title="Масштаб поля">
+        <span id="cellScaleLabel" class="tool-label">100%</span>
+      </label>
+      <label class="a11y-row" title="Меньше анимаций">
+        <input type="checkbox" id="reduceMotion">
+        <span>🐢 Меньше анимаций</span>
+      </label>
+      <label class="a11y-row" title="Палитра для дальтоников">
+        <input type="checkbox" id="colorBlind">
+        <span>🎨 Палитра для дальтоников</span>
+      </label>
+    </div>
     <div class="close-row"><button class="primary" id="appearanceClose">Закрыть</button></div>
   </div>
 </div>
@@ -324,15 +405,15 @@
 
 <audio id="bgMusic" preload="none"></audio>
 <script src="js/pwa.js?v=20261228a" defer></script>
-<script src="js/core.js?v=20261228c" defer></script>
-<script src="js/storage.js?v=20261227h" defer></script>
+<script src="js/core.js?v=20261229a" defer></script>
+<script src="js/storage.js?v=20261229c" defer></script>
 <script src="js/firebase-config.js?v=20261227h" defer></script>
 <script src="js/cloud.js?v=20261228b" defer></script>
 <script src="js/solver.js?v=20261227h" defer></script>
 <script src="js/audio.js?v=20261227h" defer></script>
-<script src="js/panels.js?v=20261228a" defer></script>
-<script src="js/cloud-ui.js?v=20261228a" defer></script>
-<script src="js/a11y.js?v=20261228a" defer></script>
-<script src="js/game.js?v=20261228g" defer></script>
+<script src="js/panels.js?v=20261231a" defer></script>
+<script src="js/cloud-ui.js?v=20261230b" defer></script>
+<script src="js/a11y.js?v=20261230b" defer></script>
+<script src="js/game.js?v=20261230c" defer></script>
 </body>
 </html>

@@ -189,8 +189,11 @@
     body.appendChild(title);
     body.appendChild(grid);
     const note = document.createElement('p');
-    note.textContent = 'Новые темы открываются за достижения. Масштаб поля, палитра для дальтоников и уменьшение анимаций находятся на верхней панели.';
+    note.textContent = 'Новые темы открываются за достижения. Масштаб поля, уменьшение анимаций и палитра для дальтоников — ниже в этом окне.';
     body.appendChild(note);
+    // The accessibility section is static markup in the same modal:
+    // refresh its controls from the current preferences before showing it.
+    if (ctx.refreshAccessibility) ctx.refreshAccessibility();
     $('appearanceOverlay').classList.add('show');
   }
 
