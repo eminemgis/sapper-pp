@@ -37,7 +37,7 @@ test('все темы оформляют поле; изумрудная и ам�
   };
 
   for (const id of ['emerald', 'violet', 'sunset', 'gold']) {
-    await page.locator('#appearanceBtn').click();
+    await page.locator('#appearanceQuickBtn').click();
     const btn = page.locator(`#appearanceBody button[data-theme="${id}"]`);
     await expect(btn).toBeEnabled();
     await btn.click();
@@ -77,7 +77,7 @@ test('все темы оформляют поле; изумрудная и ам�
 test('переключение с новогодней темы снимает снег и мерцание; reduce-motion отключает мерцание', async ({ page }) => {
   await setup(page, WINTER, ALL_ACHIEVEMENTS);
   await page.goto(appUrl);
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await page.locator('#appearanceBody button[data-theme="newyear"]').click();
   await expect(page.locator('#snowLayer')).toHaveCount(1);
 
@@ -88,7 +88,6 @@ test('переключение с новогодней темы снимает �
   const animBefore = await page.locator('#board .cell:not(.open)').first().evaluate(el => getComputedStyle(el, '::after').animationName);
   expect(animBefore).toBe('cornerShimmer');
 
-  await page.keyboard.press('Escape');
   await page.locator('#reduceMotion').check();
   const animAfter = await page.locator('#board .cell:not(.open)').first().evaluate(el => ({
     anim: getComputedStyle(el, '::after').animationName,

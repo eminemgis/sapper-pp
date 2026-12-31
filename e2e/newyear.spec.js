@@ -32,7 +32,7 @@ test('зимой новогодняя тема доступна всем: сне
   await setup(page, WINTER);
   await page.goto(appUrl);
 
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await expect(page.locator('#appearanceOverlay')).toHaveClass(/show/);
   await expect(newYearBtn(page)).toBeEnabled();
   await expect(newYearBtn(page)).toContainText('Новогодняя');
@@ -70,12 +70,11 @@ test('зимой новогодняя тема доступна всем: сне
   await expect(page.locator('#snowLayer')).toHaveCount(0);
 
   // Turn snow back on and check that "less motion" hides it visually via CSS.
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await expect(page.locator('#snowToggle')).toBeEnabled();
   await expect(page.locator('#snowToggle')).not.toBeChecked();
   await page.locator('#snowToggle').click();
   await expect(page.locator('#snowLayer')).toHaveCount(1);
-  await page.keyboard.press('Escape');
   await page.locator('#reduceMotion').check();
   expect(await page.locator('#snowLayer').evaluate(el => getComputedStyle(el).display)).toBe('none');
   expect(errors).toEqual([]);
@@ -84,7 +83,7 @@ test('зимой новогодняя тема доступна всем: сне
 test('летом без достижения новогодняя тема заблокирована', async ({ page }) => {
   await setup(page, SUMMER);
   await page.goto(appUrl);
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await expect(newYearBtn(page)).toBeDisabled();
   await expect(newYearBtn(page)).toContainText('🔒');
   expect(await newYearBtn(page).getAttribute('title')).toContain('зимой');
@@ -96,7 +95,7 @@ test('летом без достижения новогодняя тема за�
 test('летом достижение «Зимняя серия» открывает новогоднюю тему навсегда', async ({ page }) => {
   await setup(page, SUMMER, { achievements: { winter_daily_3: 1700000000000 } });
   await page.goto(appUrl);
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await expect(newYearBtn(page)).toBeEnabled();
   await expect(newYearBtn(page)).not.toContainText('🔒');
   await newYearBtn(page).click();

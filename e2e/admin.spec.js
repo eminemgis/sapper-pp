@@ -26,7 +26,7 @@ test('админ-режим ?admin=1 открывает все темы и за�
 
   // Normally in summer all achievement themes (and New Year) are locked.
   await page.goto(appUrl);
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await expect(page.locator('#appearanceBody .theme-btn:not([data-theme="default"])')).toHaveCount(5);
   expect(await page.locator('#appearanceBody .theme-btn:enabled').count()).toBe(1);
   await page.keyboard.press('Escape');
@@ -48,7 +48,7 @@ test('админ-режим ?admin=1 открывает все темы и за�
   await page.goto(appUrl);
   await expect(page.locator('body')).toHaveClass(/theme-gold/);
   await expect(page.locator('#appearanceOverlay')).not.toHaveClass(/show/);
-  await page.locator('#appearanceBtn').click();
+  await page.locator('#appearanceQuickBtn').click();
   await expect(page.locator('.admin-note')).toBeVisible();
   expect(await page.locator('#appearanceBody .theme-btn:enabled').count()).toBe(6);
 
