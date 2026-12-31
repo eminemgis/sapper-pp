@@ -537,3 +537,183 @@ button:focus-visible, .cell:focus-visible, input:focus-visible, select:focus-vis
 .seg button:focus-visible, .toolbar button:focus-visible { outline-offset: 1px; }
 .overlay .modal:focus { outline: none; }
 .overlay .modal :focus-visible { scroll-margin: 12px; }
+
+/* Themed fields: every palette also styles closed/open cells (analogous to the New Year theme) */
+body.theme-emerald .cell:not(.open):not(.wrong) {
+  background: linear-gradient(180deg, rgba(126,231,135,.16) 0%, rgba(126,231,135,0) 46%), linear-gradient(180deg, #2c5747, #1f4034);
+  border-color: #3d725c;
+}
+body.theme-emerald .cell:hover:not(.open):not(.flag):not(.wrong) {
+  background: linear-gradient(180deg, rgba(126,231,135,.2) 0%, rgba(126,231,135,0) 46%), linear-gradient(180deg, #356b57, #275042);
+}
+body.theme-emerald .cell.open { background: #0c1f18; border-color: #1f3b2f; }
+body.theme-emerald .board-panel { box-shadow: inset 0 0 0 1px rgba(126,231,135,.08), 0 8px 30px rgba(0,0,0,.25); }
+
+body.theme-violet .cell:not(.open):not(.wrong) {
+  background: linear-gradient(180deg, rgba(210,168,255,.18) 0%, rgba(210,168,255,0) 46%), linear-gradient(180deg, #45396b, #332a58);
+  border-color: #5b4b8c;
+}
+body.theme-violet .cell:hover:not(.open):not(.flag):not(.wrong) {
+  background: linear-gradient(180deg, rgba(210,168,255,.22) 0%, rgba(210,168,255,0) 46%), linear-gradient(180deg, #534585, #3d3169);
+}
+body.theme-violet .cell.open { background: #15112a; border-color: #2e264d; }
+body.theme-violet .board-panel { box-shadow: inset 0 0 0 1px rgba(210,168,255,.09), 0 8px 30px rgba(0,0,0,.25); }
+
+body.theme-sunset .cell:not(.open):not(.wrong) {
+  background: linear-gradient(180deg, rgba(255,166,87,.20) 0%, rgba(255,166,87,0) 46%), linear-gradient(180deg, #5c3544, #442633);
+  border-color: #774659;
+}
+body.theme-sunset .cell:hover:not(.open):not(.flag):not(.wrong) {
+  background: linear-gradient(180deg, rgba(255,166,87,.24) 0%, rgba(255,166,87,0) 46%), linear-gradient(180deg, #6e4152, #52303f);
+}
+body.theme-sunset .cell.open { background: #1f1219; border-color: #3e2732; }
+body.theme-sunset .board-panel { box-shadow: inset 0 0 0 1px rgba(255,166,87,.08), 0 8px 30px rgba(0,0,0,.25); }
+
+body.theme-gold .cell:not(.open):not(.wrong) {
+  background: linear-gradient(180deg, rgba(255,216,102,.19) 0%, rgba(255,216,102,0) 46%), linear-gradient(180deg, #4b3e21, #3a2f18);
+  border-color: #6d5b2f;
+}
+body.theme-gold .cell:hover:not(.open):not(.flag):not(.wrong) {
+  background: linear-gradient(180deg, rgba(255,216,102,.24) 0%, rgba(255,216,102,0) 46%), linear-gradient(180deg, #5b4c29, #473a1e);
+}
+body.theme-gold .cell.open { background: #1a1509; border-color: #3d3219; }
+body.theme-gold .board-panel { box-shadow: inset 0 0 0 1px rgba(255,216,102,.08), 0 8px 30px rgba(0,0,0,.25); }
+
+/* Gold: closed cells sparkle with tiny stars from time to time */
+body.theme-gold .cell:not(.open):not(.wrong)::after {
+  content: '✦';
+  position: absolute;
+  top: -2px;
+  right: 1px;
+  font-size: calc(var(--cell) * 0.3);
+  font-weight: 400;
+  line-height: 1;
+  color: #fff6d5;
+  text-shadow: 0 0 5px #ffd866, 0 0 10px rgba(255,216,102,.85);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(.4) rotate(0deg);
+  animation: starTwinkle 7s ease-in-out infinite;
+}
+body.theme-gold .cell:nth-child(3n):not(.open):not(.wrong)::after {
+  content: '✧'; top: auto; bottom: 0; right: auto; left: 2px;
+  font-size: calc(var(--cell) * 0.26); animation-duration: 8.6s; animation-delay: -2.3s;
+}
+body.theme-gold .cell:nth-child(3n+1):not(.open):not(.wrong)::after {
+  content: '⋆'; top: 1px; right: auto; left: 2px;
+  animation-duration: 9.8s; animation-delay: -5.7s;
+}
+body.theme-gold .cell:nth-child(4n+2):not(.open):not(.wrong)::after {
+  content: '✦'; top: auto; bottom: -1px; right: 3px;
+  font-size: calc(var(--cell) * 0.22); animation-duration: 11.4s; animation-delay: -7.9s;
+}
+body.theme-gold .cell:nth-child(5n):not(.open):not(.wrong)::after { animation-duration: 12.6s; animation-delay: -9.4s; }
+body.theme-gold .cell:nth-child(7n+3):not(.open):not(.wrong)::after {
+  content: '✧'; top: 0; right: 2px;
+  font-size: calc(var(--cell) * 0.24); animation-duration: 10.5s; animation-delay: -1.4s;
+}
+@keyframes starTwinkle {
+  0%, 64%, 100% { opacity: 0; transform: scale(.35) rotate(0deg); }
+  72% { opacity: 1; transform: scale(1.2) rotate(25deg); }
+  78% { opacity: .25; transform: scale(.7) rotate(40deg); }
+  86% { opacity: .95; transform: scale(1.05) rotate(60deg); }
+  93% { opacity: 0; transform: scale(.5) rotate(75deg); }
+}
+
+/* Sunset: crimson-gold sun reflection drifts across closed cells like glints on the sea */
+body.theme-sunset .cell:not(.open):not(.wrong) { overflow: hidden; }
+body.theme-sunset .cell:not(.open):not(.wrong)::after {
+  content: '';
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  width: 170%;
+  pointer-events: none;
+  background: linear-gradient(105deg, rgba(255,120,130,0) 22%, rgba(230,57,70,.55) 40%, rgba(255,120,90,.7) 47%, rgba(255,214,150,.85) 50%, rgba(255,120,90,.7) 53%, rgba(230,57,70,.55) 60%, rgba(255,120,130,0) 78%);
+  opacity: 0;
+  transform: translateX(-160%) skewX(-14deg);
+  animation: seaGlint 10s ease-in-out infinite;
+}
+body.theme-sunset .cell:nth-child(2n):not(.open):not(.wrong)::after { animation-direction: reverse; animation-duration: 12.5s; animation-delay: -3.6s; }
+body.theme-sunset .cell:nth-child(3n):not(.open):not(.wrong)::after { animation-duration: 14s; animation-delay: -8.2s; }
+body.theme-sunset .cell:nth-child(4n+1):not(.open):not(.wrong)::after { animation-duration: 11.2s; animation-delay: -1.9s; }
+body.theme-sunset .cell:nth-child(5n):not(.open):not(.wrong)::after { animation-duration: 15.5s; animation-delay: -11.4s; }
+body.theme-sunset .cell:nth-child(7n+3):not(.open):not(.wrong)::after { animation-duration: 13.2s; animation-delay: -5.1s; }
+@keyframes seaGlint {
+  0%, 62% { transform: translateX(-160%) skewX(-14deg); opacity: 0; }
+  68% { opacity: .9; }
+  84% { transform: translateX(70%) skewX(-14deg); opacity: .88; }
+  92%, 100% { transform: translateX(85%) skewX(-14deg); opacity: 0; }
+}
+
+/* Emerald & amethyst: closed cells glow in the corners and twinkle from time to time */
+body.theme-emerald .cell:not(.open)::after,
+body.theme-violet .cell:not(.open)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 0 0, rgba(126,231,135,.85) 0, rgba(126,231,135,0) 52%),
+    radial-gradient(circle at 100% 100%, rgba(86,212,221,.75) 0, rgba(86,212,221,0) 52%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16);
+  animation: cornerShimmer 7.5s ease-in-out infinite;
+}
+body.theme-violet .cell:not(.open)::after {
+  background:
+    radial-gradient(circle at 0 0, rgba(210,168,255,.9) 0, rgba(210,168,255,0) 52%),
+    radial-gradient(circle at 100% 100%, rgba(255,160,220,.75) 0, rgba(255,160,220,0) 52%);
+}
+/* Mirror every other cell so the glow alternates between opposite corners. */
+body.theme-emerald .cell:nth-child(2n):not(.open)::after,
+body.theme-violet .cell:nth-child(2n):not(.open)::after { transform: scaleX(-1); }
+/* Staggered durations/delays: cells twinkle one by one, never as a wave. */
+body:is(.theme-emerald, .theme-violet) .cell:nth-child(3n):not(.open)::after { animation-delay: -1.7s; animation-duration: 8.6s; }
+body:is(.theme-emerald, .theme-violet) .cell:nth-child(3n+1):not(.open)::after { animation-delay: -4.3s; animation-duration: 9.8s; }
+body:is(.theme-emerald, .theme-violet) .cell:nth-child(4n+2):not(.open)::after { animation-delay: -6.6s; animation-duration: 11.2s; }
+body:is(.theme-emerald, .theme-violet) .cell:nth-child(5n):not(.open)::after { animation-delay: -2.9s; animation-duration: 10.4s; }
+body:is(.theme-emerald, .theme-violet) .cell:nth-child(7n+3):not(.open)::after { animation-delay: -8.1s; animation-duration: 12.5s; }
+@keyframes cornerShimmer {
+  0%, 68%, 100% { opacity: 0; }
+  76% { opacity: .95; }
+  81% { opacity: .2; }
+  87% { opacity: .85; }
+  94% { opacity: .1; }
+}
+body.reduce-motion .cell:not(.open)::after { animation: none; opacity: 0; }
+
+/* New Year theme: snow-dusted cells and falling snowflakes */
+body.theme-newyear .cell:not(.open):not(.wrong) {
+  background: linear-gradient(180deg, rgba(236,246,255,.34) 0%, rgba(236,246,255,.10) 34%, rgba(255,255,255,0) 52%), linear-gradient(180deg, #3d5672, #2b4059);
+  border-color: #4a6a8c;
+}
+body.theme-newyear .cell:hover:not(.open):not(.flag):not(.wrong) {
+  background: linear-gradient(180deg, rgba(236,246,255,.38) 0%, rgba(236,246,255,.12) 34%, rgba(255,255,255,0) 52%), linear-gradient(180deg, #4a6787, #34506e);
+}
+body.theme-newyear .cell.open { background: #102033; border-color: #223a55; }
+body.theme-newyear .board-panel {
+  background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,0) 24%), var(--panel);
+  box-shadow: inset 0 0 0 1px rgba(190,225,255,.08), 0 8px 30px rgba(0,0,0,.25);
+}
+.snow-fall { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 45; }
+.snowflake {
+  position: absolute; top: -8vh; line-height: 1; color: #eaf4ff;
+  opacity: var(--o, .6); text-shadow: 0 0 6px rgba(160,210,255,.55);
+  animation-name: snowFall; animation-timing-function: linear; animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes snowFall {
+  0% { transform: translate3d(0, -10vh, 0) rotate(0deg); }
+  50% { transform: translate3d(var(--drift, 0px), 52vh, 0) rotate(180deg); }
+  100% { transform: translate3d(0, 112vh, 0) rotate(360deg); }
+}
+body.reduce-motion .snow-fall { display: none; }
+.admin-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 0; padding: 8px 10px; border: 1px dashed var(--gold); border-radius: 8px; background: #17140a; color: var(--gold); font-size: 12px; }
+.admin-note button { padding: 4px 9px; font-size: 12px; }
+.snow-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #0d1117; color: var(--text); font-size: 13px; cursor: pointer; }
+.snow-toggle input { accent-color: #58a6ff; cursor: pointer; }
+.snow-toggle.disabled { opacity: .5; cursor: not-allowed; }
+.snow-toggle.disabled input { cursor: not-allowed; }

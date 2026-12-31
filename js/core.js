@@ -71,6 +71,7 @@
     { id: 'run_round_5', icon: '🚀', name: 'До пятого', desc: 'Дойдите до 5-го раунда забега.', goal: 5, value: s => s.run.bestRound },
     { id: 'games_50', icon: '🎖', name: 'Ветеран', desc: 'Завершите 50 игр.', goal: 50, value: s => s.games },
     { id: 'daily_streak_7', icon: '📆', name: 'Неделя дней', desc: 'Победите в ежедневном испытании 7 дней подряд.', goal: 7, value: s => s.daily.bestStreak },
+    { id: 'winter_daily_3', icon: '❄️', name: 'Зимняя серия', desc: 'Победите в ежедневном испытании 3 дня подряд.', goal: 3, value: s => s.daily.bestStreak },
     { id: 'defuse_10', icon: '🛡', name: 'Щитоносец', desc: 'Обезвредьте 10 мин щитом.', goal: 10, value: s => s.meta.minesDefused }
   ];
 
@@ -79,8 +80,16 @@
     emerald: { name: 'Изумрудная', unlock: 'first_win', vars: { '--bg': '#0b1712', '--bg-glow': '#16352a', '--panel': '#122019', '--line': '#2b4035', '--accent': '#56d4dd', '--green': '#3fb950' } },
     sunset: { name: 'Закатная', unlock: 'streak_3', vars: { '--bg': '#1b1014', '--bg-glow': '#4a2230', '--panel': '#24161c', '--line': '#49303a', '--accent': '#ffa657', '--gold': '#ffd866' } },
     violet: { name: 'Аметистовая', unlock: 'treasures_10', vars: { '--bg': '#12101f', '--bg-glow': '#2b2350', '--panel': '#1b1730', '--line': '#3a3159', '--accent': '#d2a8ff', '--green': '#7ee787' } },
-    gold: { name: 'Золотая', unlock: 'perfect_5', vars: { '--bg': '#191509', '--bg-glow': '#403315', '--panel': '#221d10', '--line': '#4a3f22', '--accent': '#ffd866', '--gold': '#ffd866', '--green': '#a5d6ff' } }
+    gold: { name: 'Золотая', unlock: 'perfect_5', vars: { '--bg': '#191509', '--bg-glow': '#403315', '--panel': '#221d10', '--line': '#4a3f22', '--accent': '#ffd866', '--gold': '#ffd866', '--green': '#a5d6ff' } },
+    // Winter seasonal theme: free for everyone in Dec-Feb, permanent via the 'winter_daily_3' achievement.
+    newyear: { name: 'Новогодняя', unlock: 'winter_daily_3', season: 'winter', vars: { '--bg': '#0a1526', '--bg-glow': '#1e3a5f', '--panel': '#0f1d31', '--line': '#28405e', '--accent': '#8fd3ff', '--gold': '#ffe08a', '--green': '#7ee0c3' } }
   };
+
+  // Calendar winter (Dec, Jan, Feb) in the player's local timezone.
+  function isWinter(d) {
+    const m = (d || new Date()).getMonth();
+    return m === 11 || m === 0 || m === 1;
+  }
 
   function xmur3(str) {
     let h = 1779033703 ^ str.length;
@@ -228,7 +237,7 @@
     coopRevealPoints,
     xmur3, mulberry32, rngFor, makeSeed, setSeed, getSeed, rand,
     shuffle, shuffleWith, choice, neighbors, trainingArea, adjFor, generateBoard,
-    fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity
+    fmtTime, fmtClock, clamp, dateKey, dailySeed, dailyConfig, dailyIdentity, isWinter
   };
 
   // Shared preference object; modules mutate it and call Sapper.store.savePrefs().
@@ -237,6 +246,6 @@
     soundOn: true, sfxVolume: 0.6,
     trainMode: false, hintMode: false,
     boardScale: 1, reduceMotion: false, colorBlind: false,
-    sideCollapsed: false, theme: 'default'
+    sideCollapsed: false, theme: 'default', snow: true
   };
 })();

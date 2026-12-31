@@ -4,7 +4,7 @@
   const Sapper = window.Sapper;
   const C = Sapper.core, S = Sapper.store;
   const $ = id => document.getElementById(id);
-  const MUSIC_TRACKS = ['Music/1.mp3', 'Music/2.mp3', 'Music/3.mp3', 'Music/4.mp3', 'Music/5.mp3', 'Music/6.mp3'];
+  const MUSIC_TRACKS = ['Music/1.mp3', 'Music/2.mp3', 'Music/3.mp3', 'Music/4.mp3', 'Music/5.mp3', 'Music/6.mp3','Music/7.mp3'];
   const p = Sapper.prefs;
   const bgMusic = $('bgMusic');
   let audioCtx = null, musicStarted = false, shuffleBag = [];

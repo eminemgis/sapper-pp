@@ -21,6 +21,11 @@
       if (theme.vars[k]) document.documentElement.style.setProperty(k, theme.vars[k]);
       else document.documentElement.style.removeProperty(k);
     });
+    // Per-theme field effects are driven by a body class (`theme-<id>`).
+    Object.keys(THEMES).forEach(id => document.body.classList.toggle('theme-' + id, p.theme === id));
+    // New Year extras: snow-dusted cells and falling snowflakes (snow can be turned off separately).
+    const newYear = p.theme === 'newyear';
+    if (Sapper.snow) Sapper.snow.setEnabled(newYear && p.snow !== false);
   }
 
   function openReview() {
@@ -171,12 +176,24 @@
     grid.className = 'theme-grid';
     Object.entries(THEMES).forEach(([id, theme]) => {
       const isUnlocked = S.isThemeUnlocked(id, s);
+      const lockAchievement = ACHIEVEMENTS.find(a => a.id === theme.unlock);
+      const seasonal = theme.season === 'winter';
+      const unlockedByAchievement = !!(theme.unlock && s.achievements && s.achievements[theme.unlock]);
       const btn = document.createElement('button');
       btn.className = 'theme-btn' + (p.theme === id ? ' on' : '');
       btn.disabled = !isUnlocked;
-      const lockAchievement = ACHIEVEMENTS.find(a => a.id === theme.unlock);
-      btn.textContent = (p.theme === id ? '✓ ' : '') + theme.name + (isUnlocked ? '' : ' 🔒');
-      btn.title = isUnlocked ? 'Применить тему' : ('Откроется за достижение «' + (lockAchievement ? lockAchievement.name : theme.unlock) + '»');
+      btn.dataset.theme = id;
+      let label = (p.theme === id ? '✓ ' : '') + theme.name;
+      if (!isUnlocked) label += ' 🔒';
+      else if (seasonal && !unlockedByAchievement) label += ' ❄';
+      btn.textContent = label;
+      if (seasonal && !isUnlocked) {
+        btn.title = 'Откроется за достижение «' + (lockAchievement ? lockAchievement.name : theme.unlock) + '» (или доступна всем зимой — декабрь, январь, февраль)';
+      } else if (seasonal && !unlockedByAchievement) {
+        btn.title = 'Зимой доступна всем. Навсегда откроется за достижение «' + (lockAchievement ? lockAchievement.name : theme.unlock) + '»';
+      } else {
+        btn.title = 'Применить тему';
+      }
       if (theme.vars['--accent']) btn.style.borderColor = theme.vars['--accent'];
       btn.addEventListener('click', () => {
         p.theme = id;
@@ -188,9 +205,49 @@
     });
     body.appendChild(title);
     body.appendChild(grid);
+
+    // Snow toggle belongs to the New Year theme: available only while that theme is active.
+    const snowRow = document.createElement('label');
+    snowRow.className = 'snow-toggle' + (p.theme === 'newyear' ? '' : ' disabled');
+    snowRow.title = p.theme === 'newyear' ? 'Показывать падающие снежинки в новогодней теме' : 'Доступно при включённой теме «Новогодняя»';
+    const snowInput = document.createElement('input');
+    snowInput.type = 'checkbox';
+    snowInput.id = 'snowToggle';
+    snowInput.checked = p.snow !== false;
+    snowInput.disabled = p.theme !== 'newyear';
+    snowInput.addEventListener('change', () => {
+      p.snow = !!snowInput.checked;
+      S.savePrefs();
+      applyTheme();
+      openAppearance();
+    });
+    const snowText = document.createElement('span');
+    snowText.textContent = ' ❄️ Снег в теме «Новогодняя»';
+    snowRow.appendChild(snowInput);
+    snowRow.appendChild(snowText);
+    body.appendChild(snowRow);
+
     const note = document.createElement('p');
-    note.textContent = 'Новые темы открываются за достижения. Масштаб поля, уменьшение анимаций и палитра для дальтоников — ниже в этом окне.';
+    note.textContent = 'Новые темы открываются за достижения. «Новогодняя» дополнительно доступна всем зимой (декабрь–февраль), а снег для неё можно выключить здесь. Масштаб поля, уменьшение анимаций и палитра для дальтоников — ниже в этом окне.';
     body.appendChild(note);
+
+    if (S.isAdmin && S.isAdmin()) {
+      const adminNote = document.createElement('p');
+      adminNote.className = 'admin-note';
+      adminNote.append('🛠 Админ-режим: открыты все темы (включён через ?admin=1). ');
+      const off = document.createElement('button');
+      off.type = 'button';
+      off.id = 'adminOffBtn';
+      off.textContent = 'Выключить';
+      off.title = 'Вернуть обычную доступность тем по достижениям и сезону';
+      off.addEventListener('click', () => {
+        S.setAdmin(false);
+        applyTheme();
+        openAppearance();
+      });
+      adminNote.appendChild(off);
+      body.appendChild(adminNote);
+    }
     // The accessibility section is static markup in the same modal:
     // refresh its controls from the current preferences before showing it.
     if (ctx.refreshAccessibility) ctx.refreshAccessibility();

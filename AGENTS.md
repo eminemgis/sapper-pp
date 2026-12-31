@@ -8,7 +8,9 @@
 ## Код
 
 - Статический сайт без сборки: только обычные `<script defer>`, не ES modules (должно работать через `file://`). `package.json`/`e2e/` нужны только для тестов и в деплой не входят (`firebase.json → ignore`).
-- Сохранять модульную структуру (`js/core.js`, `js/storage.js`, `js/solver.js`, `js/audio.js`, `js/panels.js`, `js/cloud-ui.js`, `js/a11y.js`, `js/pwa.js`, `js/game.js`) и внешний вид интерфейса.
+- Сохранять модульную структуру (`js/core.js`, `js/storage.js`, `js/solver.js`, `js/audio.js`, `js/snow.js`, `js/panels.js`, `js/cloud-ui.js`, `js/a11y.js`, `js/pwa.js`, `js/game.js`) и внешний вид интерфейса.
+- Сезонные темы (`THEMES[id].season = 'winter'`) доступны всем в свой сезон (`C.isWinter`) и навсегда открываются достижением `unlock`; снег — отдельная настройка `prefs.snow`, управляется из панели «Внешний вид». Эффекты тем — по классу `body.theme-<id>` в `styles.css` (мерцание, звёздочки, блик, снег); все анимации должны отключаться при `body.reduce-motion`.
+- Админ-режим превью тем: `?admin=1` / `?admin=0` в URL или `Sapper.store.setAdmin(true/false)`; хранится локально в `sapper-plus-admin`, только косметика, в облако не синхронизируется.
 - В `js/solver.js` — чистые функции без DOM и `Math.random`: флаги — допущение, а не факт; сканер и открытые цифры — достоверные факты.
 - Поле детерминировано сидом; в ссылке для забега используется `runBaseSeed`; ежедневный сид зависит только от даты.
 - Модалки — только `.overlay`/`.modal`; `role="dialog"`, `aria-modal`, `aria-labelledby` в `index.html`; фокусом, Escape и `inert` управляет `js/a11y.js`. Не возвращать глобальную обработку Enter для закрытия модалок.
