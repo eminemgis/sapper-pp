@@ -3,7 +3,7 @@
 // install fetches the fresh shell bypassing HTTP cache and activate deletes old caches.
 'use strict';
 
-const VERSION = '20261228a';
+const VERSION = '20261231a';
 const CACHE = 'sapper-plus-' + VERSION;
 const PRECACHE = [
   './',
